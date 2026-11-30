@@ -285,6 +285,11 @@ const getQuerySchema = z.object({
     .union([z.literal("0"), z.literal("1"), z.literal("true"), z.literal("false")])
     .optional()
     .transform((v) => v === "1" || v === "true"),
+  /** 会員カルテ用。指定会員のキャンセル済み予約も返す */
+  include_cancelled: z
+    .union([z.literal("0"), z.literal("1"), z.literal("true"), z.literal("false")])
+    .optional()
+    .transform((v) => v === "1" || v === "true"),
 });
 
 async function loadMembersForReservationList(supabase: SupabaseClient<Database>, memberIds: string[]) {
@@ -314,6 +319,8 @@ async function enrichReservationRowsFromScalars(
     store_id: string;
     status: string;
     created_at: string;
+    notes?: string | null;
+    updated_at?: string | null;
   }>
 ) {
   const storeIds = Array.from(new Set(rows.map((r) => r.store_id).filter(Boolean)));
@@ -400,6 +407,8 @@ async function enrichReservationRowsFromScalars(
       session_type: r.session_type ?? "store",
       status: r.status,
       created_at: r.created_at,
+      notes: r.notes ?? null,
+      updated_at: r.updated_at ?? null,
       store_name: storeById.get(r.store_id) ?? "",
       trainer_name: r.trainer_id ? trainerById.get(r.trainer_id) ?? "" : "",
       member_code: mem?.member_code ?? "",
@@ -439,11 +448,13 @@ export async function GET(request: Request) {
       month: url.searchParams.get("month") ?? undefined,
       date: url.searchParams.get("date") ?? undefined,
       include_candidates: url.searchParams.get("include_candidates") ?? undefined,
+      include_cancelled: url.searchParams.get("include_cancelled") ?? undefined,
     });
     if (!parsed.success) {
       return jsonResponse({ error: "クエリが不正です", detail: parsed.error.flatten() }, 400);
     }
     const { trainer_id, member_id, store_id, month, date, include_candidates: includeCandidates } = parsed.data;
+    const includeCancelled = Boolean(parsed.data.include_cancelled) && Boolean(member_id);
     let supabase: SupabaseClient<Database>;
     try {
       supabase = createServiceSupabase();
@@ -467,24 +478,30 @@ export async function GET(request: Request) {
       "id, start_at, end_at, session_type, trainer_id, member_id, guest_name, blocks_capacity, store_id, status, created_at";
     const selectFlatLegacy =
       "id, start_at, end_at, session_type, trainer_id, member_id, store_id, status, created_at";
+    const selectWithCancelMeta = `${selectFlatExtended}, notes, updated_at`;
 
-    const runList = async (selectStr: string) => {
+    const runList = async (selectStr: string, withCancelled = false) => {
       let q = (supabase as any)
         .from("reservations")
         .select(selectStr)
-        .neq("status", "cancelled")
         .gte("start_at", start.toUTC().toISO()!)
         .lt("start_at", end.toUTC().toISO()!)
         .order("start_at", { ascending: true });
+      if (!withCancelled) q = q.neq("status", "cancelled");
       if (trainer_id) q = q.eq("trainer_id", trainer_id);
       if (member_id) q = q.eq("member_id", member_id);
       if (store_id) q = q.eq("store_id", store_id);
       return q;
     };
 
-    let first = await runList(selectFlatExtended);
+    let first = await runList(includeCancelled ? selectWithCancelMeta : selectFlatExtended, includeCancelled);
     let data = first.data;
     let error = first.error;
+    if (includeCancelled && error && /notes|updated_at|column|schema cache/i.test(String(error.message ?? ""))) {
+      const retry = await runList(selectFlatExtended, true);
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       const msg = String(error.message ?? "");
@@ -493,7 +510,7 @@ export async function GET(request: Request) {
         /guest_name|blocks_capacity/i.test(msg) ||
         (/column/i.test(msg) && (/unknown|schema/i.test(msg) || /PGRST/i.test(msg)));
       if (retryAsLegacy) {
-        const second = await runList(selectFlatLegacy);
+        const second = await runList(selectFlatLegacy, includeCancelled);
         data = second.data;
         error = second.error;
       }

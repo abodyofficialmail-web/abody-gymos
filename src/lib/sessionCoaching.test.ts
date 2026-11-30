@@ -102,7 +102,7 @@ describe("resolveCoachingFollowup", () => {
       lastMonthCount: 8,
     });
     assert.equal(early.kind, "none");
-    assert.match(early.detail, /先月の予約8回/);
+    assert.match(early.detail, /先月の来店8回/);
 
     const low = resolveCoachingFollowup({
       ...base,
@@ -125,7 +125,7 @@ describe("resolveCoachingFollowup", () => {
       lastMonthCount: 9,
     });
     assert.equal(mid.kind, "low_booking");
-    assert.match(mid.detail, /今月の予約は2回/);
+    assert.match(mid.detail, /今月の来店は2回/);
   });
 
   it("treats the first 30 days after joining as a new member", () => {

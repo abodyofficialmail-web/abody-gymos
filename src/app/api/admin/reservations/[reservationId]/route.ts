@@ -9,7 +9,8 @@ import { linePushTokenForMember, normalizeLineChannelKey } from "@/lib/lineChann
 import type { Database } from "@/types/database";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { effectiveBookingCapacity } from "@/lib/bookingStoreCapacity";
-import { buildStaffSameDayCancel, CONSUMED_CANCEL_KIND } from "@/lib/karteConsumedCancel";
+import { buildStaffSameDayCancel, CONSUMED_CANCEL_KIND, staffCanCancelReservation } from "@/lib/karteConsumedCancel";
+import { trainingVisitCancelBlock } from "@/lib/trainingVisitGuard";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -366,6 +367,11 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
 
     if (parsed.data.action === "cancel") {
       const nowIso = new Date().toISOString();
+      if (!staffCanCancelReservation(String(cur.start_at), nowIso)) {
+        return jsonResponse({ error: "昨日以前の予約はキャンセルできません" }, 409);
+      }
+      const visitBlock = await trainingVisitCancelBlock(supabase, cur.member_id, String(cur.start_at));
+      if (visitBlock) return jsonResponse({ error: visitBlock }, 409);
       const plan = buildStaffSameDayCancel({
         nowIso,
         startAt: String(cur.start_at),

@@ -1,6 +1,7 @@
 "use client";
 
 import { MemberBodyPhotoSection } from "@/components/karte/MemberBodyPhotoSection";
+import { MemberBookingHabits } from "@/components/karte/MemberBookingHabits";
 import { MemberReservationHistory } from "@/components/karte/MemberReservationHistory";
 import { MemberGoalHearingSection, splitGoalHearingNotes } from "@/components/karte/MemberGoalHearingSection";
 import { MemberGoalPhotoSection } from "@/components/karte/MemberGoalPhotoSection";
@@ -18,7 +19,8 @@ import { BookingStopGlanceMark } from "@/components/karte/BookingStopGlanceMark"
 import { MemberBookingPlanSection } from "@/components/karte/MemberBookingPlanSection";
 import { bookingStopGlanceLabel, summarizeBookingStopCounts, type BookingStopGlance } from "@/lib/booking/bookingStopGlance";
 import { MemberCoachingPanel } from "@/components/karte/MemberCoachingPanel";
-import { isConsumedCancelNote } from "@/lib/karteConsumedCancel";
+import { changeLogMark, consumedCancelMark, reservationMarkClass, RESERVATION_MARK_LABEL } from "@/lib/reservationAppearance";
+import { countAttendedVisits } from "@/lib/attendedVisit";
 import type { MembershipPlan } from "@/lib/memberPlans";
 import {
   formatPreSessionSurveyDetailLines,
@@ -218,6 +220,7 @@ type ChangeLogRow = {
   summary: string;
   action: string;
   created_at: string;
+  before_start_at?: string | null;
 };
 
 type ClientNoteRow = {
@@ -702,10 +705,24 @@ export function MemberDetailClient({
     const list = (rows ?? []).filter((r) => String(r.status ?? "") !== "cancelled");
     return list.length;
   }, [rows]);
-  const lastMonthSessionCount = useMemo(() => {
-    if (lastRows === null) return null;
-    return lastRows.filter((r) => String(r.status ?? "") !== "cancelled").length;
-  }, [lastRows]);
+  const monthVisitCount = useMemo(() => {
+    if (rows === null || notes === null) return null;
+    return countAttendedVisits({
+      reservations: rows,
+      notes,
+      monthKey: month,
+      nowIso: DateTime.now().setZone(TZ).toISO() ?? new Date().toISOString(),
+    });
+  }, [rows, notes, month]);
+  const lastMonthVisitCount = useMemo(() => {
+    if (lastRows === null || notes === null) return null;
+    return countAttendedVisits({
+      reservations: lastRows,
+      notes,
+      monthKey: lastMonth,
+      nowIso: DateTime.now().setZone(TZ).toISO() ?? new Date().toISOString(),
+    });
+  }, [lastRows, notes, lastMonth]);
   const stopCounts = useMemo(
     () =>
       summarizeBookingStopCounts({
@@ -893,7 +910,7 @@ export function MemberDetailClient({
     if (trainerName) lines.push(`担当：${trainerName}`);
     lines.push(`実施日：${dateLabel}`);
     if (storeName) lines.push(`店舗：${storeName}店`);
-    lines.push(`今月のセッション回数：${monthSessionCount}回`);
+    lines.push(`今月の来店回数：${monthVisitCount ?? monthSessionCount}回`);
     lines.push("");
     lines.push("【本日のトレーニング内容】");
     lines.push(`部位：${trainingParts.length ? trainingParts.join(" / ") : "-"}`);
@@ -1235,6 +1252,7 @@ export function MemberDetailClient({
           </div>
         ) : null}
         <KarteSwipePager labels={["会員情報", "プラン・予約制限"]}>
+          <div>
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-base font-bold text-slate-900">{member.member_code || member.id}</div>
@@ -1244,9 +1262,15 @@ export function MemberDetailClient({
                   {membershipStatusLabel(membershipStatus)}
                 </span>
               </div>
-              {membershipStatus === "active" && rows !== null && isLowBookingMotivationNeed(monthSessionCount) ? (
+              <div className="pt-2 text-sm font-semibold text-slate-900">
+                今月の来店 {monthVisitCount == null ? "…" : `${monthVisitCount}回`}
+                <span className="ml-2 text-xs font-medium text-slate-500">
+                  先月 {lastMonthVisitCount == null ? "…" : `${lastMonthVisitCount}回`}
+                </span>
+              </div>
+              {membershipStatus === "active" && monthVisitCount != null && isLowBookingMotivationNeed(monthVisitCount) ? (
                 <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
-                  {lowBookingMotivationBannerText(monthSessionCount, monthLabel)}
+                  {lowBookingMotivationBannerText(monthVisitCount, monthLabel)}
                 </div>
               ) : null}
               {membershipStatus === "withdrawn" && !withdrawFormOpen ? (
@@ -1326,6 +1350,8 @@ export function MemberDetailClient({
                 </div>
               ) : null}
             </div>
+          </div>
+          <MemberBookingHabits memberId={memberId} />
           </div>
           <MemberBookingPlanSection
             memberId={memberId}
@@ -1755,19 +1781,37 @@ export function MemberDetailClient({
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
-        <div className="space-y-1">
-          <div className="text-xs font-semibold text-slate-700">予約のキャンセル・時間変更履歴</div>
-          <div className="space-y-1">
-            {changeLogs.length > 0 ? (
-              changeLogs.slice(0, 12).map((l) => (
-                <div key={l.id} className="text-xs text-slate-700">
-                  {l.summary}
+        <div className="text-sm font-bold text-slate-900">予約のキャンセル・時間変更</div>
+        <div className="flex flex-wrap gap-1.5">
+          {(["cancel", "same_day", "no_show"] as const).map((mark) => (
+            <span key={mark} className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${reservationMarkClass(mark).badge}`}>
+              {RESERVATION_MARK_LABEL[mark]}
+            </span>
+          ))}
+          <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-900">時間変更</span>
+        </div>
+        <div className="max-h-64 space-y-1.5 overflow-y-auto">
+          {changeLogs.length > 0 ? (
+            changeLogs.slice(0, 30).map((l) => {
+              const mark = changeLogMark(l);
+              const label = mark === "create" ? "予約追加" : mark === "reschedule" ? "時間変更" : RESERVATION_MARK_LABEL[mark];
+              const tone = mark === "create" || mark === "reschedule" ? null : reservationMarkClass(mark);
+              const plain = mark === "create" ? "border-sky-200 bg-sky-50" : "border-indigo-200 bg-indigo-50";
+              const plainBadge = mark === "create" ? "bg-sky-200 text-sky-950" : "bg-indigo-200 text-indigo-950";
+              return (
+                <div key={l.id} className={`rounded-lg border px-3 py-2 text-xs ${tone ? tone.card : plain}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-medium leading-relaxed text-slate-800">{l.summary}</div>
+                    <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${tone ? tone.badge : plainBadge}`}>
+                      {label}
+                    </span>
+                  </div>
                 </div>
-              ))
-            ) : (
-              <div className="text-xs text-slate-500">まだ記録がありません（これ以降の操作から残ります）</div>
-            )}
-          </div>
+              );
+            })
+          ) : (
+            <div className="text-xs text-slate-500">操作の記録はまだありません。下の予約履歴には、記録が残る前のキャンセルも出ます。</div>
+          )}
         </div>
       </section>
 
@@ -2217,8 +2261,8 @@ export function MemberDetailClient({
         memberId={memberId}
         month={month}
         todayYmd={todayYmd}
-        thisMonthCount={rows === null ? null : monthSessionCount}
-        lastMonthCount={lastMonthSessionCount}
+        thisMonthCount={monthVisitCount}
+        lastMonthCount={lastMonthVisitCount}
         joinedAt={member.joined_at || member.created_at || null}
         membershipStatus={membershipStatus}
         hiatusEndAt={membershipStatus === "hiatus" ? hiatusEndAt || null : member.hiatus_end_at ?? null}
@@ -2226,9 +2270,7 @@ export function MemberDetailClient({
         notes={
           notes === null
             ? null
-            : sessionNotes
-                .filter((n) => !isConsumedCancelNote(n))
-                .map((n) => ({
+            : sessionNotes.filter((n) => !consumedCancelMark(n)).map((n) => ({
                 id: n.id,
                 date: n.date,
                 trainerName: n.trainer_name || "",
@@ -2267,7 +2309,7 @@ export function MemberDetailClient({
         </div>
       ) : null}
 
-      <MemberReservationHistory memberId={memberId} currentMonth={month} currentMonthRows={rows} />
+      <MemberReservationHistory memberId={memberId} currentMonth={month} />
 
       {isMemberWeightLogEnabled(member.member_code) ? (
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -2387,13 +2429,18 @@ export function MemberDetailClient({
               {filteredSessionNotes.map((n) => {
                 const survey = surveyByDate[n.date];
                 const preSession = preSessionByDate[n.date];
+                const cancelMark = consumedCancelMark(n);
+                const cancelTone = cancelMark ? reservationMarkClass(cancelMark) : null;
                 return (
-                  <div key={n.id} className="rounded-xl border border-slate-200 px-3 py-2 text-sm space-y-2">
+                  <div
+                    key={n.id}
+                    className={`rounded-xl border px-3 py-2 text-sm space-y-2 ${cancelTone ? cancelTone.card : "border-slate-200"}`}
+                  >
                     <div className="font-semibold">
                       {n.date} {n.store_name || n.store_id}（{n.trainer_name || n.trainer_id}）
-                      {isConsumedCancelNote(n) ? (
-                        <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                          予約消化・送信カウント外
+                      {cancelMark ? (
+                        <span className={`ml-2 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${cancelTone?.badge ?? ""}`}>
+                          {RESERVATION_MARK_LABEL[cancelMark]}
                         </span>
                       ) : null}
                     </div>

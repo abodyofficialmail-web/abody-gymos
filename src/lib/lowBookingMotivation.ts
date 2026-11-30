@@ -19,5 +19,5 @@ export function lowBookingMotivationBadgeLabel(count: number): string {
 }
 
 export function lowBookingMotivationBannerText(count: number, monthLabel: string): string {
-  return `${monthLabel}の予約が${count}回です。残り期間で${MONTHLY_SESSION_TARGET}コマを目標に、モチベーションアップをお願いします。`;
+  return `${monthLabel}の来店が${count}回です。残り期間で${MONTHLY_SESSION_TARGET}コマを目標に、モチベーションアップをお願いします。`;
 }

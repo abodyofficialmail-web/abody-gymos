@@ -328,8 +328,8 @@ export function resolveCoachingFollowup(input: {
   const when = earlyMonth ? "先月" : "今月";
   if (!isLowBookingMotivationNeed(count)) {
     const basis = earlyMonth
-      ? `月初なので、${when}の予約${count}回で見ています。`
-      : `${when}の予約は${count}回です。`;
+      ? `月初なので、${when}の来店${count}回で見ています。`
+      : `${when}の来店は${count}回です。`;
     return {
       kind: "none",
       title: "",
@@ -342,8 +342,8 @@ export function resolveCoachingFollowup(input: {
     kind: "low_booking",
     title: "来店が少ない人への提案",
     detail: earlyMonth
-      ? `月初なので、${when}の予約${count}回で見ています。目標は${MONTHLY_SESSION_TARGET}回です。実施したらチェックすると、誰がいつやったかが残ります。`
-      : `${when}の予約は${count}回です。目標は${MONTHLY_SESSION_TARGET}回です。実施したらチェックすると、誰がいつやったかが残ります。`,
+      ? `月初なので、${when}の来店${count}回で見ています。目標は${MONTHLY_SESSION_TARGET}回です。実施したらチェックすると、誰がいつやったかが残ります。`
+      : `${when}の来店は${count}回です。目標は${MONTHLY_SESSION_TARGET}回です。実施したらチェックすると、誰がいつやったかが残ります。`,
     actions: COACHING_ACTIONS,
   };
 }

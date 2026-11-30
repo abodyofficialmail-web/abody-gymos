@@ -1,10 +1,17 @@
 "use client";
 
 import { DateTime } from "luxon";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  RESERVATION_MARK_LABEL,
+  reservationMark,
+  reservationMarkClass,
+  type ReservationMark,
+} from "@/lib/reservationAppearance";
 
 const TZ = "Asia/Tokyo";
 const PAST_MONTHS = 5;
+const LEGEND: ReservationMark[] = ["visited", "upcoming", "cancel", "same_day", "no_show"];
 
 type ReservationRow = {
   id: string;
@@ -14,6 +21,9 @@ type ReservationRow = {
   trainer_name?: string;
   start_at: string;
   end_at: string;
+  status?: string | null;
+  notes?: string | null;
+  updated_at?: string | null;
 };
 
 function monthTitle(dt: DateTime, now: DateTime) {
@@ -25,19 +35,47 @@ function monthTitle(dt: DateTime, now: DateTime) {
 function ReservationMonthList({ rows }: { rows: ReservationRow[] | null }) {
   if (rows === null) return <div className="text-sm text-slate-600">読み込み中…</div>;
   if (rows.length === 0) return <div className="text-sm text-slate-600">予約がありません。</div>;
+  const counts = { cancel: 0, same_day: 0, no_show: 0 };
+  const marked = rows.map((row) => {
+    const mark = reservationMark(row);
+    if (mark === "cancel" || mark === "same_day" || mark === "no_show") counts[mark] += 1;
+    return { row, mark };
+  });
   return (
     <div className="grid gap-2">
-      {rows.map((r) => (
-        <div key={r.id} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
-          <div className="font-semibold">
-            {DateTime.fromISO(r.start_at).setZone(TZ).toFormat("M/d HH:mm")}〜
-            {DateTime.fromISO(r.end_at).setZone(TZ).toFormat("HH:mm")}
-          </div>
-          <div className="text-xs text-slate-500">
-            トレーナー: {r.trainer_name || (r.trainer_id ?? "-")} / 店舗: {r.store_name || r.store_id}
-          </div>
+      {counts.cancel + counts.same_day + counts.no_show > 0 ? (
+        <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+          {counts.cancel > 0 ? (
+            <span className={`rounded-full px-2 py-0.5 ${reservationMarkClass("cancel").badge}`}>キャンセル {counts.cancel}</span>
+          ) : null}
+          {counts.same_day > 0 ? (
+            <span className={`rounded-full px-2 py-0.5 ${reservationMarkClass("same_day").badge}`}>当日キャンセル {counts.same_day}</span>
+          ) : null}
+          {counts.no_show > 0 ? (
+            <span className={`rounded-full px-2 py-0.5 ${reservationMarkClass("no_show").badge}`}>未来店 {counts.no_show}</span>
+          ) : null}
         </div>
-      ))}
+      ) : null}
+      {marked.map(({ row, mark }) => {
+        const tone = reservationMarkClass(mark);
+        const cancelled = mark === "cancel" || mark === "same_day" || mark === "no_show";
+        return (
+          <div key={row.id} className={`rounded-xl border px-3 py-2 text-sm ${tone.card}`}>
+            <div className="flex items-start justify-between gap-2">
+              <div className={`font-semibold ${cancelled ? "text-slate-700 line-through decoration-slate-400" : "text-slate-900"}`}>
+                {DateTime.fromISO(row.start_at).setZone(TZ).toFormat("M/d HH:mm")}〜
+                {DateTime.fromISO(row.end_at).setZone(TZ).toFormat("HH:mm")}
+              </div>
+              <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${tone.badge}`}>
+                {RESERVATION_MARK_LABEL[mark]}
+              </span>
+            </div>
+            <div className="mt-1 text-xs text-slate-600">
+              トレーナー: {row.trainer_name || (row.trainer_id ?? "-")} / 店舗: {row.store_name || row.store_id}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -45,11 +83,9 @@ function ReservationMonthList({ rows }: { rows: ReservationRow[] | null }) {
 export function MemberReservationHistory({
   memberId,
   currentMonth,
-  currentMonthRows,
 }: {
   memberId: string;
   currentMonth: string;
-  currentMonthRows: ReservationRow[] | null;
 }) {
   const now = useMemo(() => DateTime.now().setZone(TZ).startOf("month"), []);
   const anchor = useMemo(() => {
@@ -62,55 +98,39 @@ export function MemberReservationHistory({
   );
   const [page, setPage] = useState(0);
   const [byMonth, setByMonth] = useState<Record<string, ReservationRow[]>>({});
-  const fetching = useRef<Set<string>>(new Set());
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     setPage(0);
+    setByMonth({});
     const el = scrollerRef.current;
     if (el) el.scrollLeft = 0;
-  }, [currentMonth]);
-
-  useEffect(() => {
-    if (!currentMonthRows) return;
-    setByMonth((prev) => (prev[currentMonth] ? prev : { ...prev, [currentMonth]: currentMonthRows }));
-  }, [currentMonth, currentMonthRows]);
-
-  const loadMonth = useCallback(
-    async (key: string) => {
-      if (fetching.current.has(key)) return;
-      fetching.current.add(key);
-      try {
-        const res = await fetch(
-          `/api/booking-v2/reservations?member_id=${encodeURIComponent(memberId)}&month=${encodeURIComponent(key)}`,
-          { cache: "no-store" }
-        );
-        const json = (await res.json().catch(() => ({}))) as { reservations?: ReservationRow[]; error?: string };
-        if (!res.ok) throw new Error(json.error ?? "取得に失敗しました");
-        setByMonth((prev) => ({ ...prev, [key]: json.reservations ?? [] }));
-      } catch {
-        setByMonth((prev) => ({ ...prev, [key]: prev[key] ?? [] }));
-      } finally {
-        fetching.current.delete(key);
-      }
-    },
-    [memberId]
-  );
-
-  useEffect(() => {
     for (const m of months) {
       const key = m.toFormat("yyyy-MM");
-      if (key === currentMonth && currentMonthRows) continue;
-      if (byMonth[key] || fetching.current.has(key)) continue;
-      void loadMonth(key);
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/booking-v2/reservations?member_id=${encodeURIComponent(memberId)}&month=${encodeURIComponent(key)}&include_cancelled=1`,
+            { cache: "no-store" }
+          );
+          const json = (await res.json().catch(() => ({}))) as { reservations?: ReservationRow[]; error?: string };
+          if (!res.ok) throw new Error(json.error ?? "取得に失敗しました");
+          if (cancelled) return;
+          setByMonth((prev) => ({ ...prev, [key]: json.reservations ?? [] }));
+        } catch {
+          if (cancelled) return;
+          setByMonth((prev) => ({ ...prev, [key]: prev[key] ?? [] }));
+        }
+      })();
     }
-  }, [months, byMonth, currentMonth, currentMonthRows, loadMonth]);
+    return () => {
+      cancelled = true;
+    };
+  }, [months, memberId]);
 
   function rowsFor(dt: DateTime): ReservationRow[] | null {
-    const key = dt.toFormat("yyyy-MM");
-    if (byMonth[key]) return byMonth[key];
-    if (key === currentMonth) return currentMonthRows;
-    return null;
+    return byMonth[dt.toFormat("yyyy-MM")] ?? null;
   }
 
   function goTo(i: number) {
@@ -136,7 +156,7 @@ export function MemberReservationHistory({
         </button>
         <div className="text-center">
           <div className="text-sm font-bold text-slate-900">{monthTitle(visible, now)}</div>
-          {months.length > 1 ? <div className="text-[11px] font-semibold text-slate-400">左にスライドで先月</div> : null}
+          <div className="text-[11px] font-semibold text-slate-400">左にスライドで先月</div>
         </div>
         <button
           type="button"
@@ -147,6 +167,13 @@ export function MemberReservationHistory({
         >
           {page < months.length - 1 ? `${months[page + 1].toFormat("M月")} ›` : "›"}
         </button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {LEGEND.map((mark) => (
+          <span key={mark} className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${reservationMarkClass(mark).badge}`}>
+            {RESERVATION_MARK_LABEL[mark]}
+          </span>
+        ))}
       </div>
       <div
         ref={scrollerRef}

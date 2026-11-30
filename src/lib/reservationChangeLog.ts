@@ -101,7 +101,10 @@ export function formatReservationChangeSummary(row: {
         : row.actor_label
           ? `担当トレーナー（${row.actor_label}）`
           : "管理画面";
-  if (row.action === "cancel") return `${whenText} ${who}がキャンセル`;
+  if (row.action === "cancel") {
+    const slot = fmtTime(row.before_start_at);
+    return slot !== "—" ? `${whenText} ${who}が ${slot} の予約をキャンセル` : `${whenText} ${who}がキャンセル`;
+  }
   if (row.action === "create") return `${whenText} ${who}が予約追加`;
   if (row.action === "reschedule") {
     return `${whenText} ${who}が ${fmtTime(row.before_start_at)} → ${fmtTime(row.after_start_at)} に変更`;
