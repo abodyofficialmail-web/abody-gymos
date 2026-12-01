@@ -10,6 +10,13 @@ import { lineMessageWithReservationDetails } from "@/lib/lineReservationMessage"
 import type { Database } from "@/types/database";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { effectiveBookingCapacity } from "@/lib/bookingStoreCapacity";
+import { deleteUnloggedReservation, insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
+import { resolveReservationOperatorTrainer } from "@/lib/reservationOpsSession";
+import { canBookOrLogin } from "@/lib/memberMembershipStatus";
+import {
+  isSakuragichoSameDayFreeze,
+  SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE,
+} from "@/lib/booking/sakuragichoTodayFreeze";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -28,6 +35,8 @@ const bodySchema = z
     start_at: z.string().min(1),
     end_at: z.string().min(1),
     session_type: z.enum(["store", "online"]).optional().default("store"),
+    operator_trainer_id: z.string().uuid(),
+    operator_password: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     const trial = Boolean(String(data.guest_name ?? "").trim());
@@ -196,10 +205,20 @@ export async function POST(request: Request) {
 
     const { store_id, member_id, guest_name, trainer_id, blocks_capacity, start_at, end_at, session_type } = parsed.data;
     const supabase = createSupabaseServiceClient();
+    const operator = await resolveReservationOperatorTrainer(supabase, {
+      trainerId: parsed.data.operator_trainer_id,
+      password: parsed.data.operator_password,
+    });
+    if (!operator.ok) return jsonResponse({ error: operator.error, code: operator.code }, operator.status);
 
     const { data: store, error: storeErr } = await supabase.from("stores").select("id, name").eq("id", store_id).maybeSingle();
     if (storeErr) return jsonResponse({ error: "店舗の取得に失敗しました", detail: storeErr.message }, 500);
     if (!store) return jsonResponse({ error: "店舗が見つかりません" }, 404);
+
+    const bookingYmd = dayjs(start_at).tz("Asia/Tokyo").format("YYYY-MM-DD");
+    if (isSakuragichoSameDayFreeze({ storeName: store.name, dateYmd: bookingYmd })) {
+      return jsonResponse({ error: SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE }, 409);
+    }
 
     const trialGuestName = String(guest_name ?? "").trim();
     const isTrial = trialGuestName.length > 0;
@@ -310,6 +329,27 @@ export async function POST(request: Request) {
         return jsonResponse({ error: "予約の保存に失敗しました" }, 500);
       }
 
+      try {
+        await insertReservationChangeLog(supabase, {
+          reservation_id: String(inserted.id),
+          member_id: null,
+          action: "create",
+          source: "admin_dashboard",
+          actor_type: "trainer",
+          actor_id: operator.trainerId,
+          actor_label: operator.displayName,
+          after_status: "confirmed",
+          after_start_at: String(inserted.start_at ?? start_at),
+          after_end_at: String(inserted.end_at ?? end_at),
+          after_store_id: store_id,
+          user_agent: requestUserAgent(request),
+        });
+      } catch (e) {
+        await deleteUnloggedReservation(supabase, String(inserted.id));
+        const detail = e instanceof Error ? e.message : String(e);
+        return jsonResponse({ error: "操作者の記録に失敗したため、予約は保存しませんでした", detail }, 500);
+      }
+
       return jsonResponse(
         {
           reservation: inserted,
@@ -321,13 +361,37 @@ export async function POST(request: Request) {
     }
 
     const memberIdForInsert = member_id as string;
-    const { data: member, error: memberErr } = await (supabase as any)
-      .from("members")
-      .select("id, member_code, name, is_active, line_user_id, line_channel_key")
-      .eq("id", memberIdForInsert)
-      .maybeSingle();
-    if (memberErr) return jsonResponse({ error: "会員の取得に失敗しました", detail: memberErr.message }, 500);
-    if (!member || !member.is_active) return jsonResponse({ error: "会員が見つかりません" }, 404);
+    let member: Record<string, unknown> | null = null;
+    {
+      const first = await (supabase as any)
+        .from("members")
+        .select("id, member_code, name, is_active, membership_status, line_user_id, line_channel_key")
+        .eq("id", memberIdForInsert)
+        .maybeSingle();
+      if (first.error && /membership_status/i.test(String(first.error.message ?? ""))) {
+        const retry = await (supabase as any)
+          .from("members")
+          .select("id, member_code, name, is_active, line_user_id, line_channel_key")
+          .eq("id", memberIdForInsert)
+          .maybeSingle();
+        if (retry.error) return jsonResponse({ error: "会員の取得に失敗しました", detail: retry.error.message }, 500);
+        member = retry.data;
+      } else if (first.error) {
+        return jsonResponse({ error: "会員の取得に失敗しました", detail: first.error.message }, 500);
+      } else {
+        member = first.data;
+      }
+      if (
+        !member ||
+        !canBookOrLogin({
+          membershipStatus: member.membership_status as string | null,
+          isActive: member.is_active as boolean,
+        })
+      ) {
+        return jsonResponse({ error: "会員が見つかりません" }, 404);
+      }
+    }
+    if (!member) return jsonResponse({ error: "会員が見つかりません" }, 404);
 
     {
       const newStart = dayjs(start_at).tz("Asia/Tokyo");
@@ -412,6 +476,28 @@ export async function POST(request: Request) {
       return jsonResponse({ error: "予約の保存に失敗しました" }, 500);
     }
 
+    const createdId = String(inserted["id"] ?? "");
+    try {
+      await insertReservationChangeLog(supabase, {
+        reservation_id: createdId,
+        member_id: memberIdForInsert,
+        action: "create",
+        source: "admin_dashboard",
+        actor_type: "trainer",
+        actor_id: operator.trainerId,
+        actor_label: operator.displayName,
+        after_status: "confirmed",
+        after_start_at: String(inserted["start_at"] ?? start_at),
+        after_end_at: String(inserted["end_at"] ?? end_at),
+        after_store_id: store_id,
+        user_agent: requestUserAgent(request),
+      });
+    } catch (e) {
+      await deleteUnloggedReservation(supabase, createdId);
+      const detail = e instanceof Error ? e.message : String(e);
+      return jsonResponse({ error: "操作者の記録に失敗したため、予約は保存しませんでした", detail }, 500);
+    }
+
     try {
       const lineUserId = (member as any)?.line_user_id as string | null | undefined;
       if (lineUserId) {
@@ -448,7 +534,7 @@ export async function POST(request: Request) {
     return jsonResponse(
       {
         reservation: inserted,
-        member: { id: member.id, member_code: member.member_code ?? "", name: member.name ?? "" },
+        member: { id: String(member.id), member_code: String(member.member_code ?? ""), name: String(member.name ?? "") },
         store: { id: store.id, name: store.name ?? "" },
       },
       200

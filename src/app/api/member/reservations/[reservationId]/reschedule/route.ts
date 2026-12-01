@@ -16,12 +16,16 @@ import { fetchMemberForLine } from "@/lib/fetchMemberForLine";
 import { linePushTokenForMember, normalizeLineChannelKey } from "@/lib/lineChannel";
 import { pushLineTextAsChunks } from "@/lib/lineMessagingPush";
 import { lineMessageForReschedule } from "@/lib/lineReservationMessage";
-import { insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
+import { insertReservationChangeLog, requestUserAgent, revertReservationChange } from "@/lib/reservationChangeLog";
 import { memberBookingBlockedMessage } from "@/lib/booking/memberBookingRules";
 import { evaluateLoadedMemberBooking, loadMemberBookingRuleContext } from "@/lib/booking/memberBookingRulesDb";
 import { isOctoberEarlyAccessDate, memberHasOctoberEarlyAccess } from "@/lib/booking/octoberEarlyAccess";
 import { novemberBookingOpenForMember, shouldIncludeNovemberDrafts } from "@/lib/booking/novemberEarlyAccess";
 import { decemberBookingOpenForMember, shouldIncludeDecemberDrafts } from "@/lib/booking/decemberEarlyAccess";
+import {
+  isSakuragichoSameDayFreeze,
+  SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE,
+} from "@/lib/booking/sakuragichoTodayFreeze";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -262,6 +266,13 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
         memberId: cur.member_id,
       });
       if (!decemberOpen) return json({ error: "12月のご予約は、11月の利用が8回以下の方から先に開いています" }, 400);
+      const currentYmd = dayjs(cur.start_at).tz(TZ).format("YYYY-MM-DD");
+      if (
+        isSakuragichoSameDayFreeze({ storeName: storeRow?.name, dateYmd: currentYmd }) ||
+        isSakuragichoSameDayFreeze({ storeName: storeRow?.name, dateYmd })
+      ) {
+        return json({ error: SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE }, 409);
+      }
 
       const shifts = await fetchShiftsForCapacityCheck({
         supabase,
@@ -375,24 +386,37 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
     if (upErr) return json({ error: "予約変更に失敗しました", detail: upErr.message }, 500);
     if (!updated) return json({ error: "予約が見つかりません" }, 404);
 
-    await insertReservationChangeLog(supabase, {
-      reservation_id: String(updated.id),
-      member_id: memberId,
-      action: "reschedule",
-      source: "member_page",
-      actor_type: "member",
-      actor_id: memberId,
-      actor_label: "マイページ",
-      before_status: cur.status,
-      after_status: cur.status,
-      before_start_at: cur.start_at,
-      before_end_at: cur.end_at,
-      before_store_id: cur.store_id,
-      after_start_at: String(updated.start_at),
-      after_end_at: String(updated.end_at),
-      after_store_id: cur.store_id,
-      user_agent: requestUserAgent(request),
-    });
+    try {
+      await insertReservationChangeLog(supabase, {
+        reservation_id: String(updated.id),
+        member_id: memberId,
+        action: "reschedule",
+        source: "member_page",
+        actor_type: "member",
+        actor_id: memberId,
+        actor_label: "マイページ",
+        before_status: cur.status,
+        after_status: cur.status,
+        before_start_at: cur.start_at,
+        before_end_at: cur.end_at,
+        before_store_id: cur.store_id,
+        after_start_at: String(updated.start_at),
+        after_end_at: String(updated.end_at),
+        after_store_id: cur.store_id,
+        user_agent: requestUserAgent(request),
+      });
+    } catch (e) {
+      await revertReservationChange(supabase, String(updated.id), {
+        store_id: String(cur.store_id),
+        start_at: String(cur.start_at),
+        end_at: String(cur.end_at),
+        status: cur.status,
+        session_type: cur.session_type,
+        notes: cur.notes,
+      });
+      const detail = e instanceof Error ? e.message : String(e);
+      return json({ error: "操作者の記録に失敗したため、時間変更を取り消しました", detail }, 500);
+    }
 
     let lineNotified = false;
     try {

@@ -68,8 +68,42 @@ export async function insertReservationChangeLog(
     user_agent: row.user_agent ? row.user_agent.slice(0, 400) : null,
   });
   if (error) {
-    console.error("reservation_change_logs insert failed", error.message);
+    throw new Error(`操作者の記録に失敗しました: ${error.message}`);
   }
+}
+
+/** 操作者を残せなかった予約変更を、変更前の時刻と状態に戻す。 */
+export async function revertReservationChange(
+  supabase: SupabaseClient,
+  id: string,
+  snapshot: {
+    store_id: string;
+    start_at: string;
+    end_at: string;
+    status?: string | null;
+    session_type?: string | null;
+    notes?: string | null;
+  }
+): Promise<void> {
+  const { error } = await (supabase as any)
+    .from("reservations")
+    .update({
+      store_id: snapshot.store_id,
+      start_at: snapshot.start_at,
+      end_at: snapshot.end_at,
+      status: snapshot.status ?? "confirmed",
+      session_type: snapshot.session_type ?? null,
+      notes: snapshot.notes ?? null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id);
+  if (error) console.error("reservation revert failed", error.message);
+}
+
+/** 操作者を残せなかった新規予約を消す。 */
+export async function deleteUnloggedReservation(supabase: SupabaseClient, id: string): Promise<void> {
+  const { error } = await supabase.from("reservations").delete().eq("id", id);
+  if (error) console.error("unlogged reservation delete failed", error.message);
 }
 
 export function requestUserAgent(req: Request): string | null {

@@ -20,7 +20,7 @@ import {
   validateUenoCleaningSubmission,
   type UenoCleaningPhotoSlot,
 } from "@/lib/uenoOpenSlotCleaning";
-import { insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
+import { insertReservationChangeLog, requestUserAgent, revertReservationChange } from "@/lib/reservationChangeLog";
 import { listStoreLowBookingMembers } from "@/lib/storeLowBookingMembers";
 import { isProtectedTrainerName, verifyTrainerPassword } from "@/lib/trainerGate";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
@@ -510,24 +510,35 @@ async function extendMemberSession(input: {
     .maybeSingle();
   if (memberErr || !member) return { ok: false, status: 500, error: "延長しましたが、会員の確認に失敗しました" };
 
-  await insertReservationChangeLog(supabase, {
-    reservation_id: updated.id,
-    member_id: updated.member_id,
-    action: "reschedule",
-    source: "admin_dashboard",
-    actor_type: "trainer",
-    actor_id: operator.trainerId,
-    actor_label: operator.displayName,
-    before_status: reservation.status,
-    after_status: updated.status,
-    before_start_at: reservation.start_at,
-    before_end_at: reservation.end_at,
-    before_store_id: reservation.store_id,
-    after_start_at: updated.start_at,
-    after_end_at: updated.end_at,
-    after_store_id: updated.store_id,
-    user_agent: requestUserAgent(input.request),
-  });
+  try {
+    await insertReservationChangeLog(supabase, {
+      reservation_id: updated.id,
+      member_id: updated.member_id,
+      action: "reschedule",
+      source: "admin_dashboard",
+      actor_type: "trainer",
+      actor_id: operator.trainerId,
+      actor_label: operator.displayName,
+      before_status: reservation.status,
+      after_status: updated.status,
+      before_start_at: reservation.start_at,
+      before_end_at: reservation.end_at,
+      before_store_id: reservation.store_id,
+      after_start_at: updated.start_at,
+      after_end_at: updated.end_at,
+      after_store_id: updated.store_id,
+      user_agent: requestUserAgent(input.request),
+    });
+  } catch (e) {
+    await revertReservationChange(supabase, String(reservation.id), {
+      store_id: String(reservation.store_id),
+      start_at: String(reservation.start_at),
+      end_at: String(reservation.end_at),
+      status: reservation.status,
+      session_type: reservation.session_type,
+    });
+    return { ok: false, status: 500, error: e instanceof Error ? e.message : "操作者の記録に失敗したため、延長を取り消しました" };
+  }
 
   let memberNotified = false;
   if (member.line_user_id) {

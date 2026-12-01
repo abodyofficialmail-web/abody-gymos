@@ -7,10 +7,19 @@ import {
   lowBookingMotivationBadgeClass,
   lowBookingMotivationBadgeLabel,
 } from "@/lib/lowBookingMotivation";
+import { formatPreSessionFormatBadge, type ReservationPreSessionHearing } from "@/lib/preSessionSurveyDisplay";
 import { BookingStopGlanceMark } from "@/components/karte/BookingStopGlanceMark";
 import { bookingStopGlanceLabel } from "@/lib/booking/bookingStopGlance";
-import { formatPreSessionFormatBadge, type ReservationPreSessionHearing } from "@/lib/preSessionSurveyDisplay";
-import { OpenSlotTaskPanel, type OpenSlotDto, type OpenSlotTaskReport } from "./openSlotTaskPanel";
+import {
+  isSakuragichoSameDayFreeze,
+  SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE,
+} from "@/lib/booking/sakuragichoTodayFreeze";
+import { isSessionOnLocalDate, staffCanCancelReservation } from "@/lib/karteConsumedCancel";
+import {
+  OpenSlotTaskPanel,
+  type OpenSlotDto,
+  type OpenSlotTaskReport,
+} from "./openSlotTaskPanel";
 
 const TZ = "Asia/Tokyo";
 
@@ -117,6 +126,22 @@ type BodyPhotoStatusRow = {
   reason: "never" | "stale_month" | null;
 };
 
+type OperatorTrainer = { id: string; display_name: string; store_name?: string };
+
+type ChangeLogRow = {
+  id: string;
+  reservation_id: string;
+  action: string;
+  source: string;
+  actor_label: string | null;
+  before_start_at: string | null;
+  after_start_at: string | null;
+  before_store_id: string | null;
+  after_store_id: string | null;
+  created_at: string;
+  summary: string;
+};
+
 function memberStopLabel(
   member:
     | {
@@ -164,6 +189,47 @@ function reservationAccent(stores: Store[] | null, r: ReservationRow): { border:
   if (storeName === "新宿") return { border: "#DC2626", soft: "#FEF2F2" };
   if (storeName === "福岡") return { border: "#06B6D4", soft: "#ECFEFF" };
   return { border: "#2563EB", soft: "#EFF6FF" }; // 恵比寿など
+}
+
+function OperatorTrainerFields(props: {
+  trainers: OperatorTrainer[];
+  trainerId: string;
+  onTrainerId: (id: string) => void;
+  password: string;
+  onPassword: (v: string) => void;
+  needPassword: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <div>
+      <div className="text-xs font-semibold text-slate-700">担当トレーナー</div>
+      <div className="mt-1 text-[11px] text-slate-500">この処理をしたトレーナーです。履歴と会員のLINEに名前が残ります。</div>
+      <select
+        value={props.trainerId}
+        disabled={props.disabled}
+        onChange={(e) => props.onTrainerId(e.target.value)}
+        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-[16px]"
+      >
+        <option value="">選択してください</option>
+        {props.trainers.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.display_name}
+            {t.store_name ? `（${t.store_name}）` : ""}
+          </option>
+        ))}
+      </select>
+      {props.needPassword ? (
+        <input
+          type="password"
+          value={props.password}
+          onChange={(e) => props.onPassword(e.target.value)}
+          placeholder="このトレーナーのパスワード"
+          className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-[16px]"
+          disabled={props.disabled}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 async function apiGet<T>(path: string): Promise<T> {
@@ -272,6 +338,13 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
   const [cancelKind, setCancelKind] = useState<"no_show" | "same_day" | "standard">("standard");
   const [cancelErr, setCancelErr] = useState<string | null>(null);
 
+  const [operatorTrainers, setOperatorTrainers] = useState<OperatorTrainer[]>([]);
+  const [lastOperatorTrainerId, setLastOperatorTrainerId] = useState("");
+  const [actionTrainerId, setActionTrainerId] = useState("");
+  const [actionPassword, setActionPassword] = useState("");
+  const [actionNeedPassword, setActionNeedPassword] = useState(false);
+  const [dayChangeLogs, setDayChangeLogs] = useState<ChangeLogRow[]>([]);
+
   // 休憩追加モーダル
   const [breakOpen, setBreakOpen] = useState(false);
   const [breakErr, setBreakErr] = useState<string | null>(null);
@@ -297,7 +370,6 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
   const [openSlotCountByStore, setOpenSlotCountByStore] = useState<Record<string, number>>({});
   const [taskSlot, setTaskSlot] = useState<OpenSlotDto | null>(null);
   const [slotReload, setSlotReload] = useState(0);
-  const [taskTrainers, setTaskTrainers] = useState<Array<{ id: string; display_name: string }>>([]);
 
   const selectedStoreName = useMemo(() => {
     return stores.find((s) => s.id === selectedStoreId)?.name ?? "";
@@ -307,6 +379,11 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
     if (!selectedStoreId) return themeForStoreName("");
     return themeForStoreName(selectedStoreName);
   }, [selectedStoreId, selectedStoreName]);
+
+  const sakuragichoDayClosed = useMemo(
+    () => isSakuragichoSameDayFreeze({ storeName: selectedStoreName, dateYmd: selectedYmd }),
+    [selectedStoreName, selectedYmd]
+  );
 
   const todayYmd = useMemo(() => DateTime.now().setZone(TZ).toISODate()!, []);
 
@@ -325,12 +402,6 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
   }, [selectedStoreId, selectedYmd, todayYmd]);
 
   useEffect(() => {
-    apiGet<{ trainers: Array<{ id: string; display_name: string }> }>("/api/booking-v2/trainers?all=1")
-      .then((data) => setTaskTrainers(data.trainers ?? []))
-      .catch(() => setTaskTrainers([]));
-  }, []);
-
-  useEffect(() => {
     if (stores.length === 0) return;
     let cancelled = false;
     Promise.all(
@@ -342,7 +413,8 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
       })
     )
       .then((pairs) => {
-        if (!cancelled) setOpenSlotCountByStore(Object.fromEntries(pairs));
+        if (cancelled) return;
+        setOpenSlotCountByStore(Object.fromEntries(pairs));
       })
       .catch(() => undefined);
     return () => {
@@ -374,6 +446,68 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
     if (!selectedStoreId || selectedYmd !== todayYmd) return;
     loadOpenSlotTasks().catch(() => undefined);
   }, [loadOpenSlotTasks, selectedStoreId, selectedYmd, slotReload, todayYmd]);
+
+  useEffect(() => {
+    apiGet<{ operator: { trainer_id: string; display_name: string } | null }>("/api/admin/reservation-ops-session")
+      .then((d) => {
+        if (d.operator?.trainer_id) setLastOperatorTrainerId(d.operator.trainer_id);
+      })
+      .catch(() => undefined);
+    apiGet<{ trainers: OperatorTrainer[] }>("/api/booking-v2/trainers?all=1")
+      .then((d) => setOperatorTrainers(d.trainers ?? []))
+      .catch(() => setOperatorTrainers([]));
+  }, []);
+
+  useEffect(() => {
+    if (!selectedYmd) {
+      setDayChangeLogs([]);
+      return;
+    }
+    let cancelled = false;
+    apiGet<{ logs: ChangeLogRow[] }>(`/api/admin/reservation-change-logs?date=${encodeURIComponent(selectedYmd)}`)
+      .then((d) => {
+        if (!cancelled) setDayChangeLogs(d.logs ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setDayChangeLogs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedYmd]);
+
+  const resetActionTrainer = (preferredId?: string | null) => {
+    const preferred = String(preferredId ?? "").trim();
+    const exists = Boolean(preferred && operatorTrainers.some((t) => t.id === preferred));
+    setActionTrainerId(exists ? preferred : lastOperatorTrainerId);
+    setActionPassword("");
+    setActionNeedPassword(false);
+  };
+
+  const operatorPayload = () => {
+    const body: { operator_trainer_id: string; operator_password?: string } = {
+      operator_trainer_id: actionTrainerId,
+    };
+    if (actionNeedPassword && actionPassword) body.operator_password = actionPassword;
+    return body;
+  };
+
+  const handleOperatorError = (e: any, setErr: (msg: string) => void) => {
+    const msg = String(e?.message ?? "");
+    if (msg.includes("password_required")) {
+      setActionNeedPassword(true);
+      setErr("このトレーナーはパスワードが必要です");
+      return;
+    }
+    setErr(msg || "処理に失敗しました");
+  };
+
+  const refreshDayChangeLogs = () => {
+    if (!selectedYmd) return;
+    apiGet<{ logs: ChangeLogRow[] }>(`/api/admin/reservation-change-logs?date=${encodeURIComponent(selectedYmd)}`)
+      .then((d) => setDayChangeLogs(d.logs ?? []))
+      .catch(() => undefined);
+  };
 
   const refreshRows = async () => {
     if (!selectedStoreId) {
@@ -728,10 +862,15 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
       return;
     }
     setTrialErr(null);
+    resetActionTrainer(trialTrainerId);
     setTrialStep("confirm");
   };
 
   const confirmAdd = async () => {
+    if (!actionTrainerId) {
+      setAddErr("担当トレーナーを選んでください");
+      return;
+    }
     if (!addSelectedSlot || !selectedMember) {
       setAddErr("会員と時間を選択してください");
       return;
@@ -745,17 +884,24 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
         start_at: addSelectedSlot.start_at,
         end_at: addSelectedSlot.end_at,
         session_type: addSessionType,
+        ...operatorPayload(),
       });
+      setLastOperatorTrainerId(actionTrainerId);
       await refreshRows();
+      refreshDayChangeLogs();
       setAddOpen(false);
     } catch (e: any) {
-      setAddErr(String(e?.message ?? "予約追加に失敗しました"));
+      handleOperatorError(e, setAddErr);
     } finally {
       setBusy(false);
     }
   };
 
   const confirmTrial = async () => {
+    if (!actionTrainerId) {
+      setTrialErr("担当トレーナーを選んでください");
+      return;
+    }
     const range = buildTrialStartEndUtc();
     if (!range || !trialGuestName.trim() || !trialTrainerId) {
       setTrialErr("入力が不足しています");
@@ -772,11 +918,14 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
         start_at: range.start_at,
         end_at: range.end_at,
         session_type: trialSessionType,
+        ...operatorPayload(),
       });
+      setLastOperatorTrainerId(actionTrainerId);
       await refreshRows();
+      refreshDayChangeLogs();
       setTrialOpen(false);
     } catch (e: any) {
-      setTrialErr(String(e?.message ?? "体験予約の追加に失敗しました"));
+      handleOperatorError(e, setTrialErr);
     } finally {
       setBusy(false);
     }
@@ -784,6 +933,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
 
   const openEdit = async (r: ReservationRow) => {
     setEditErr(null);
+    resetActionTrainer(r.trainer_id);
     setEditTarget(r);
     const ymd = DateTime.fromISO(r.start_at).setZone(TZ).toISODate()!;
     setEditDateYmd(ymd);
@@ -823,6 +973,10 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
   };
 
   const confirmEdit = async () => {
+    if (!actionTrainerId) {
+      setEditErr("担当トレーナーを選んでください");
+      return;
+    }
     if (!editTarget || !editSelectedSlot) {
       setEditErr("変更先の時間を選択してください");
       return;
@@ -835,36 +989,40 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
         store_id: editStoreId,
         start_at: editSelectedSlot.start_at,
         end_at: editSelectedSlot.end_at,
+        ...operatorPayload(),
       });
+      setLastOperatorTrainerId(actionTrainerId);
       await refreshRows();
+      refreshDayChangeLogs();
       setEditTarget(null);
     } catch (e: any) {
-      setEditErr(String(e?.message ?? "予約変更に失敗しました"));
+      handleOperatorError(e, setEditErr);
     } finally {
       setBusy(false);
     }
   };
 
-  const openCancel = (row: ReservationRow, kind: "no_show" | "same_day" | "standard") => {
-    setCancelErr(null);
-    setCancelKind(kind);
-    setCancelTarget(row);
-  };
-
   const confirmCancel = async () => {
+    if (!actionTrainerId) {
+      setCancelErr("担当トレーナーを選んでください");
+      return;
+    }
     if (!cancelTarget) return;
     setCancelErr(null);
     setBusy(true);
     try {
-      const result = await apiPatch<{ karte_warning?: string | null }>(`/api/admin/reservations/${cancelTarget.id}`, {
+      const cancelled = await apiPatch<{ karte_warning?: string | null }>(`/api/admin/reservations/${cancelTarget.id}`, {
         action: "cancel",
+        ...operatorPayload(),
         ...(cancelKind === "standard" ? {} : { cancel_kind: cancelKind }),
       });
+      if (cancelled.karte_warning) setErr(cancelled.karte_warning);
+      setLastOperatorTrainerId(actionTrainerId);
       await refreshRows();
+      refreshDayChangeLogs();
       setCancelTarget(null);
-      if (result.karte_warning) setErr(result.karte_warning);
     } catch (e: any) {
-      setCancelErr(String(e?.message ?? "キャンセルに失敗しました"));
+      handleOperatorError(e, setCancelErr);
     } finally {
       setBusy(false);
     }
@@ -1185,6 +1343,9 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
               <div className="text-sm font-bold text-slate-900">
                 {DateTime.fromISO(selectedYmd, { zone: TZ }).toFormat("M/d（ccc）")} の予約
               </div>
+              {sakuragichoDayClosed ? (
+                <div className="mt-1 text-xs font-semibold text-amber-800">{SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE}</div>
+              ) : null}
               {selectedYmd === todayYmd && (openSlots?.length ?? 0) > 0 ? (
                 <div className="mt-1 text-xs font-semibold text-emerald-800">
                   空き枠が {openSlots?.length} 件あります。枠からタスクを実行すると、ゆうととテストアカウントに報告します。
@@ -1215,15 +1376,16 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
               <button
                 type="button"
                 onClick={openTrial}
-                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-amber-200 bg-amber-50 px-4 text-sm font-semibold text-amber-950 hover:bg-amber-100"
-                disabled={busy || !selectedStoreId}
+                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-amber-200 bg-amber-50 px-4 text-sm font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+                disabled={busy || !selectedStoreId || sakuragichoDayClosed}
               >
                 ＋ 体験予約
               </button>
               <button
                 type="button"
                 onClick={openAdd}
-                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                disabled={busy || sakuragichoDayClosed}
               >
                 ＋ 会員予約
               </button>
@@ -1390,40 +1552,57 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                       <button
                         type="button"
                         onClick={() => openEdit(r)}
-                        className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-                        disabled={busy}
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                        disabled={busy || sakuragichoDayClosed}
                       >
                         予約変更
                       </button>
-                      {DateTime.fromISO(r.start_at).setZone(TZ).toISODate() === DateTime.now().setZone(TZ).toISODate() ? (
-                        <>
+                      {staffCanCancelReservation(r.start_at, DateTime.now().toISO() ?? "") ? (
+                        isSessionOnLocalDate(r.start_at, DateTime.now().toISO() ?? "") ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCancelErr(null);
+                                resetActionTrainer(r.trainer_id);
+                                setCancelKind("same_day");
+                                setCancelTarget(r);
+                              }}
+                              className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50"
+                              disabled={busy}
+                            >
+                              当日キャンセル
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCancelErr(null);
+                                resetActionTrainer(r.trainer_id);
+                                setCancelKind("no_show");
+                                setCancelTarget(r);
+                              }}
+                              className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-amber-200 bg-white px-4 text-sm font-semibold text-amber-800 hover:bg-amber-50"
+                              disabled={busy}
+                            >
+                              未来店
+                            </button>
+                          </>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => openCancel(r, "same_day")}
+                            onClick={() => {
+                              setCancelErr(null);
+                              resetActionTrainer(r.trainer_id);
+                              setCancelKind("standard");
+                              setCancelTarget(r);
+                            }}
                             className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50"
                             disabled={busy}
                           >
-                            当日キャンセル
+                            キャンセル
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => openCancel(r, "no_show")}
-                            className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-amber-200 bg-white px-4 text-sm font-semibold text-amber-800 hover:bg-amber-50"
-                            disabled={busy}
-                          >
-                            未来店
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => openCancel(r, "standard")}
-                          className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50"
-                          disabled={busy}
-                        >
-                          キャンセル
-                        </button>
-                      )}
+                        )
+                      ) : null}
                       {r.member_id ? (
                         <a
                           href={`/admin/dashboard/members/${r.member_id}`}
@@ -1438,6 +1617,26 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
               );
             })}
           </div>
+
+          {(() => {
+            const logs = dayChangeLogs.filter((l) => (l.after_store_id ?? l.before_store_id) === selectedStoreId);
+            return (
+              <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+                <div className="text-xs font-semibold text-slate-700">この日のキャンセル・時間変更</div>
+                <div className="mt-2 space-y-1">
+                  {logs.length > 0 ? (
+                    logs.map((l) => (
+                      <div key={l.id} className="text-xs text-slate-800">
+                        {l.summary}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs text-slate-500">この日の操作記録はまだありません</div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </section>
       )}
       </>
@@ -1449,12 +1648,13 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
           storeName={selectedStoreName}
           slot={taskSlot}
           reservations={selectedDayRows}
-          trainers={taskTrainers}
-          defaultTrainerId=""
+          trainers={operatorTrainers}
+          defaultTrainerId={lastOperatorTrainerId}
           onClose={() => setTaskSlot(null)}
           onDone={() => {
             setSlotReload((n) => n + 1);
             void refreshRows();
+            refreshDayChangeLogs();
           }}
         />
       ) : null}
@@ -1642,6 +1842,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                             type="button"
                             onClick={() => {
                               setAddSelectedSlot(s);
+                              resetActionTrainer();
                               setAddStep("confirm");
                               setAddErr(null);
                             }}
@@ -1701,6 +1902,20 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                   <div className="mt-2 text-xs text-slate-600">確定後、LINE連携済みの会員には確定LINEを送信します。</div>
                 </div>
 
+                <OperatorTrainerFields
+                  trainers={operatorTrainers}
+                  trainerId={actionTrainerId}
+                  onTrainerId={(id) => {
+                    setActionTrainerId(id);
+                    setActionNeedPassword(false);
+                    setActionPassword("");
+                  }}
+                  password={actionPassword}
+                  onPassword={setActionPassword}
+                  needPassword={actionNeedPassword}
+                  disabled={busy}
+                />
+
                 <div className="flex justify-between gap-2">
                   <button
                     type="button"
@@ -1717,7 +1932,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                     type="button"
                     onClick={confirmAdd}
                     className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800"
-                    disabled={busy}
+                    disabled={busy || !actionTrainerId || (actionNeedPassword && !actionPassword)}
                   >
                     確定
                   </button>
@@ -1898,6 +2113,19 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                     会員向けLINE通知は送信されません。トレーナー給与には体験分の時間が時給に加算されます。
                   </div>
                 </div>
+                <OperatorTrainerFields
+                  trainers={operatorTrainers}
+                  trainerId={actionTrainerId}
+                  onTrainerId={(id) => {
+                    setActionTrainerId(id);
+                    setActionNeedPassword(false);
+                    setActionPassword("");
+                  }}
+                  password={actionPassword}
+                  onPassword={setActionPassword}
+                  needPassword={actionNeedPassword}
+                  disabled={busy}
+                />
                 <div className="flex justify-between gap-2">
                   <button
                     type="button"
@@ -1914,7 +2142,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                     type="button"
                     onClick={confirmTrial}
                     className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800"
-                    disabled={busy}
+                    disabled={busy || !actionTrainerId || (actionNeedPassword && !actionPassword)}
                   >
                     確定
                   </button>
@@ -2061,8 +2289,26 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                 </div>
               </div>
               <div className="mt-2 text-xs text-slate-600">
-                {editTarget.member_id ? "確定後、LINE連携済みの会員には変更LINEを送信します。" : "体験予約のため会員向けLINEは送信されません。"}
+                {editTarget.member_id
+                  ? "確定後、履歴に担当トレーナー名を残し、LINE連携済みの会員には担当トレーナー名付きの変更LINEを送ります。"
+                  : "体験予約のため会員向けLINEは送信されません。担当トレーナーは履歴に残ります。"}
               </div>
+            </div>
+
+            <div className="mt-4">
+              <OperatorTrainerFields
+                trainers={operatorTrainers}
+                trainerId={actionTrainerId}
+                onTrainerId={(id) => {
+                  setActionTrainerId(id);
+                  setActionNeedPassword(false);
+                  setActionPassword("");
+                }}
+                password={actionPassword}
+                onPassword={setActionPassword}
+                needPassword={actionNeedPassword}
+                disabled={busy}
+              />
             </div>
 
             <div className="mt-4 flex justify-end gap-2">
@@ -2070,7 +2316,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                 type="button"
                 onClick={confirmEdit}
                 className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800"
-                disabled={busy || !editSelectedSlot}
+                disabled={busy || !editSelectedSlot || !actionTrainerId || (actionNeedPassword && !actionPassword)}
               >
                 この時間に変更しますか？ → 確定
               </button>
@@ -2084,9 +2330,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
           <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-lg space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <div className="text-sm font-bold text-slate-900">
-                {cancelKind === "no_show" ? "未来店" : "予約のキャンセル"}
-              </div>
+              <div className="text-sm font-bold text-slate-900">{cancelKind === "no_show" ? "未来店" : "予約のキャンセル"}</div>
               <button
                 type="button"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
@@ -2113,12 +2357,26 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
               </div>
               <div className="mt-2 text-xs text-slate-600">
                 {cancelKind === "no_show"
-                  ? "未来店として記録します。予約は消化扱いになり、カルテ送信率の分母には入りません。"
+                  ? "未来店として予約を消化し、カルテに残します。カルテ送信率の分母には入れません。"
                   : cancelKind === "same_day"
-                    ? "当日キャンセルとして記録します。予約は消化扱いになり、カルテ送信率の分母には入りません。"
-                    : "この予約をキャンセルしますか？"}
+                    ? "当日キャンセルとして予約を消化し、カルテに残します。カルテ送信率の分母には入れません。"
+                    : "この予約をキャンセルしますか？担当トレーナーを選ぶと、履歴と会員のLINEに名前が残ります。"}
               </div>
             </div>
+
+            <OperatorTrainerFields
+              trainers={operatorTrainers}
+              trainerId={actionTrainerId}
+              onTrainerId={(id) => {
+                setActionTrainerId(id);
+                setActionNeedPassword(false);
+                setActionPassword("");
+              }}
+              password={actionPassword}
+              onPassword={setActionPassword}
+              needPassword={actionNeedPassword}
+              disabled={busy}
+            />
 
             {cancelErr ? <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{cancelErr}</div> : null}
 
@@ -2135,7 +2393,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                 type="button"
                 onClick={confirmCancel}
                 className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-red-200 bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700"
-                disabled={busy}
+                disabled={busy || !actionTrainerId || (actionNeedPassword && !actionPassword)}
               >
                 {cancelKind === "no_show" ? "未来店として記録" : cancelKind === "same_day" ? "当日キャンセルとして記録" : "キャンセル確定"}
               </button>

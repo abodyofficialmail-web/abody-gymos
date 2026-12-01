@@ -55,24 +55,34 @@ export function issueTrainerGateToken(trainerId: string): string {
   return `${base64url(payload)}.${sig}`;
 }
 
-export function verifyTrainerGateToken(token: string | undefined | null, trainerId: string): boolean {
-  if (!token) return false;
+export function readSignedTrainerId(token: string | undefined | null): string | null {
+  if (!token) return null;
   const secret = process.env.TRAINER_GATE_SECRET;
-  if (!secret) return false;
+  if (!secret) return null;
   const parts = String(token).split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [payloadB64, sig] = parts;
   let payload: string;
   try {
     payload = Buffer.from(payloadB64.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
   } catch {
-    return false;
+    return null;
   }
   const [tid, expStr] = payload.split(".");
-  if (tid !== trainerId) return false;
+  if (!tid) return null;
   const exp = Number(expStr);
-  if (!Number.isFinite(exp) || Date.now() > exp) return false;
+  if (!Number.isFinite(exp) || Date.now() > exp) return null;
   const expectedSig = hmac(secret, payload);
-  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig));
+  try {
+    if (Buffer.from(sig).length !== Buffer.from(expectedSig).length) return null;
+    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) return null;
+  } catch {
+    return null;
+  }
+  return tid;
+}
+
+export function verifyTrainerGateToken(token: string | undefined | null, trainerId: string): boolean {
+  return readSignedTrainerId(token) === trainerId;
 }
 

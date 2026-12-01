@@ -9,8 +9,19 @@ import { linePushTokenForMember, normalizeLineChannelKey } from "@/lib/lineChann
 import type { Database } from "@/types/database";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { effectiveBookingCapacity } from "@/lib/bookingStoreCapacity";
-import { buildStaffSameDayCancel, CONSUMED_CANCEL_KIND, staffCanCancelReservation } from "@/lib/karteConsumedCancel";
+import { insertReservationChangeLog, requestUserAgent, revertReservationChange } from "@/lib/reservationChangeLog";
+import { resolveReservationOperatorTrainer } from "@/lib/reservationOpsSession";
+import { canBookOrLogin } from "@/lib/memberMembershipStatus";
+import {
+  buildStaffSameDayCancel,
+  CONSUMED_CANCEL_KIND,
+  staffCanCancelReservation,
+} from "@/lib/karteConsumedCancel";
 import { trainingVisitCancelBlock } from "@/lib/trainingVisitGuard";
+import {
+  isSakuragichoSameDayFreeze,
+  SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE,
+} from "@/lib/booking/sakuragichoTodayFreeze";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -25,6 +36,8 @@ const patchSchema = z.object({
   start_at: z.string().min(1).optional(),
   end_at: z.string().min(1).optional(),
   session_type: z.enum(["store", "online"]).optional(),
+  operator_trainer_id: z.string().uuid(),
+  operator_password: z.string().optional(),
   cancel_kind: z.enum(["no_show", "same_day"]).optional(),
 });
 
@@ -64,6 +77,7 @@ function messageForAdminReschedule(params: {
   startAtUtcIso: string;
   endAtUtcIso: string;
   sessionType: "store" | "online";
+  operatorLabel?: string;
 }): string {
   const { storeName, startAtUtcIso, endAtUtcIso, sessionType } = params;
   const start = DateTime.fromISO(startAtUtcIso).setZone("Asia/Tokyo");
@@ -71,26 +85,33 @@ function messageForAdminReschedule(params: {
   const formattedDate = start.setLocale("ja").toFormat("M月d日（ccc）");
   const formattedTime = `${start.toFormat("HH:mm")}〜${end.toFormat("HH:mm")}`;
   const sessionLabel = sessionType === "online" ? "オンライン" : "店舗";
+  const operator = params.operatorLabel ? `\n操作：担当トレーナー（${params.operatorLabel}）` : "";
   return `
 【ご予約変更】
 店舗：${storeName}
 日時：${formattedDate} ${formattedTime}
-セッション種別：${sessionLabel}
+セッション種別：${sessionLabel}${operator}
 
 よろしくお願いいたします。
 `.trim();
 }
 
-function messageForAdminCancel(params: { storeName: string; startAtUtcIso: string; endAtUtcIso: string }): string {
+function messageForAdminCancel(params: {
+  storeName: string;
+  startAtUtcIso: string;
+  endAtUtcIso: string;
+  operatorLabel?: string;
+}): string {
   const { storeName, startAtUtcIso, endAtUtcIso } = params;
   const start = DateTime.fromISO(startAtUtcIso).setZone("Asia/Tokyo");
   const end = DateTime.fromISO(endAtUtcIso).setZone("Asia/Tokyo");
   const formattedDate = start.setLocale("ja").toFormat("M月d日（ccc）");
   const formattedTime = `${start.toFormat("HH:mm")}〜${end.toFormat("HH:mm")}`;
+  const operator = params.operatorLabel ? `\n操作：担当トレーナー（${params.operatorLabel}）` : "";
   return `
 【ご予約キャンセル】
 店舗：${storeName}
-日時：${formattedDate} ${formattedTime}
+日時：${formattedDate} ${formattedTime}${operator}
 
 またのご予約をお待ちしております。
 `.trim();
@@ -136,31 +157,32 @@ async function fetchReservationForAdmin(
     .select("id, store_id, member_id, trainer_id, guest_name, blocks_capacity, start_at, end_at, session_type, status, notes")
     .eq("id", id)
     .maybeSingle();
-  if (!qA?.error) {
-    if (!qA.data) return { data: null, error: null };
-    return { data: { ...qA.data, notes: qA.data.notes ?? null }, error: null };
-  }
+  if (!qA?.error) return { data: { ...(qA.data ?? {}), notes: qA.data?.notes ?? null } as any, error: null };
 
   // guest_name / blocks_capacity のどちらか（または両方）が無い環境向けフォールバック
-  if (isMissingColumnError(qA.error, "blocks_capacity") || isMissingColumnError(qA.error, "guest_name")) {
+  if (
+    isMissingColumnError(qA.error, "blocks_capacity") ||
+    isMissingColumnError(qA.error, "guest_name") ||
+    isMissingColumnError(qA.error, "notes")
+  ) {
     const qB = await (supabase as any)
       .from("reservations")
-      .select("id, store_id, member_id, trainer_id, guest_name, start_at, end_at, session_type, status")
+      .select("id, store_id, member_id, trainer_id, guest_name, start_at, end_at, session_type, status, notes")
       .eq("id", id)
       .maybeSingle();
     if (!qB?.error) {
-      return { data: { ...(qB.data ?? {}), blocks_capacity: true } as any, error: null };
+      return { data: { ...(qB.data ?? {}), blocks_capacity: true, notes: qB.data?.notes ?? null } as any, error: null };
     }
 
     // guest_name が無いDBでは qB も失敗するので、guest_name を外して再試行
     if (isMissingColumnError(qB.error, "guest_name")) {
       const qC = await (supabase as any)
         .from("reservations")
-        .select("id, store_id, member_id, trainer_id, start_at, end_at, session_type, status")
+        .select("id, store_id, member_id, trainer_id, start_at, end_at, session_type, status, notes")
         .eq("id", id)
         .maybeSingle();
       if (qC?.error) return { data: null, error: qC.error };
-      return { data: { ...(qC.data ?? {}), guest_name: null, blocks_capacity: true } as any, error: null };
+      return { data: { ...(qC.data ?? {}), guest_name: null, blocks_capacity: true, notes: qC.data?.notes ?? null } as any, error: null };
     }
 
     return { data: null, error: qB.error };
@@ -210,8 +232,7 @@ async function insertConsumedCancelNote(
   };
   let res = await (supabase as any).from("client_notes").insert(row);
   if (res.error && /note_kind|column|schema cache|Could not find/i.test(String(res.error.message ?? ""))) {
-    const rest = { ...row };
-    delete (rest as { note_kind?: string }).note_kind;
+    const { note_kind, ...rest } = row;
     res = await (supabase as any).from("client_notes").insert(rest);
   }
   if (res.error) return { ok: false, error: String(res.error.message ?? "") };
@@ -340,6 +361,77 @@ async function fetchOverlappedReservationsForCapacityCheck(params: {
   return { data: null, error: qA.error };
 }
 
+async function recordAdminReservationChange(params: {
+  supabase: SupabaseClient<Database>;
+  request: Request;
+  operator: { trainerId: string; displayName: string };
+  action: "cancel" | "reschedule";
+  before: ReservationRowForAdmin;
+  after: { id: string; store_id: string; member_id: string | null; start_at: string; end_at: string; status: string; session_type?: string | null };
+  member: { member_code: string | null; line_user_id: string | null; line_channel_key?: string | null } | null;
+}) {
+  const { supabase, request, operator, action, before, after, member } = params;
+  try {
+    await insertReservationChangeLog(supabase, {
+      reservation_id: after.id,
+      member_id: after.member_id,
+      action,
+      source: "admin_dashboard",
+      actor_type: "trainer",
+      actor_id: operator.trainerId,
+      actor_label: operator.displayName,
+      before_status: before.status,
+      after_status: after.status,
+      before_start_at: before.start_at,
+      before_end_at: before.end_at,
+      before_store_id: before.store_id,
+      after_start_at: after.start_at,
+      after_end_at: after.end_at,
+      after_store_id: after.store_id,
+      user_agent: requestUserAgent(request),
+    });
+  } catch (e) {
+    await revertReservationChange(supabase, after.id, before);
+    throw e;
+  }
+
+  try {
+    const lineUserId = member?.line_user_id;
+    if (!lineUserId) return;
+    const { data: store } = await (supabase as any).from("stores").select("id, name").eq("id", after.store_id).maybeSingle();
+    const line = lineTokenForMember(member, store?.name ?? "");
+    const text =
+      action === "cancel"
+        ? messageForAdminCancel({
+            storeName: store?.name ?? "",
+            startAtUtcIso: after.start_at,
+            endAtUtcIso: after.end_at,
+            operatorLabel: operator.displayName,
+          })
+        : messageForAdminReschedule({
+            storeName: store?.name ?? "",
+            startAtUtcIso: after.start_at,
+            endAtUtcIso: after.end_at,
+            sessionType: String(after.session_type ?? "store") === "online" ? "online" : "store",
+            operatorLabel: operator.displayName,
+          });
+    await pushLineMessage({
+      to: lineUserId,
+      text,
+      token: line.token,
+      debug: {
+        storeName: store?.name ?? "",
+        memberCode: member?.member_code ?? "",
+        lineChannelSource: line.source,
+        lineChannelKey: line.channelKey,
+        hasToken: Boolean(line.token),
+      },
+    });
+  } catch (e) {
+    console.error("LINE push unexpected error", e);
+  }
+}
+
 export async function PATCH(request: Request, ctx: { params: { reservationId: string } }) {
   try {
     const raw = await request.json().catch(() => null);
@@ -347,28 +439,52 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
     if (!parsed.success) return jsonResponse({ error: "リクエストが不正です", detail: parsed.error.flatten() }, 400);
 
     const supabase = createSupabaseServiceClient();
+    const operator = await resolveReservationOperatorTrainer(supabase, {
+      trainerId: parsed.data.operator_trainer_id,
+      password: parsed.data.operator_password,
+    });
+    if (!operator.ok) return jsonResponse({ error: operator.error, code: operator.code }, operator.status);
 
     const { data: cur, error: curErr } = await fetchReservationForAdmin(supabase, ctx.params.reservationId);
     if (curErr) return jsonResponse({ error: "予約の取得に失敗しました", detail: curErr.message }, 500);
     if (!cur) return jsonResponse({ error: "予約が見つかりません" }, 404);
+    if (String(cur.status ?? "") === "cancelled") {
+      return jsonResponse(
+        { error: parsed.data.action === "cancel" ? "すでにキャンセル済みです" : "キャンセル済みの予約は変更できません" },
+        409
+      );
+    }
 
-    let member: { id: string; member_code: string | null; name: string | null; is_active: boolean | null; line_user_id: string | null } | null =
+    let member: { id: string; member_code: string | null; name: string | null; is_active: boolean | null; membership_status?: string | null; line_user_id: string | null } | null =
       null;
     if (cur.member_id) {
-      const { data: m, error: memberErr } = await (supabase as any)
+      const first = await (supabase as any)
         .from("members")
-        .select("id, member_code, name, is_active, line_user_id, line_channel_key")
+        .select("id, member_code, name, is_active, membership_status, line_user_id, line_channel_key")
         .eq("id", cur.member_id)
         .maybeSingle();
+      let m = first.data;
+      let memberErr = first.error;
+      if (memberErr && /membership_status/i.test(String(memberErr.message ?? ""))) {
+        const retry = await (supabase as any)
+          .from("members")
+          .select("id, member_code, name, is_active, line_user_id, line_channel_key")
+          .eq("id", cur.member_id)
+          .maybeSingle();
+        m = retry.data;
+        memberErr = retry.error;
+      }
       if (memberErr) return jsonResponse({ error: "会員の取得に失敗しました", detail: memberErr.message }, 500);
-      if (!m || !m.is_active) return jsonResponse({ error: "会員が見つかりません" }, 404);
+      if (!m || !canBookOrLogin({ membershipStatus: m.membership_status, isActive: m.is_active })) {
+        return jsonResponse({ error: "会員が見つかりません" }, 404);
+      }
       member = m;
     }
 
     if (parsed.data.action === "cancel") {
       const nowIso = new Date().toISOString();
       if (!staffCanCancelReservation(String(cur.start_at), nowIso)) {
-        return jsonResponse({ error: "昨日以前の予約はキャンセルできません" }, 409);
+        return jsonResponse({ error: "開始時刻を過ぎた予約はキャンセルできません" }, 409);
       }
       const visitBlock = await trainingVisitCancelBlock(supabase, cur.member_id, String(cur.start_at));
       if (visitBlock) return jsonResponse({ error: visitBlock }, 409);
@@ -383,42 +499,43 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
       const updateRow: Record<string, unknown> = { status: "cancelled", updated_at: nowIso };
       if (plan.consumeQuota) updateRow.quota_consumed = true;
       if (plan.notes != null) updateRow.notes = plan.notes;
+
       const cancelledResult = await updateCancelledReservation(supabase, ctx.params.reservationId, updateRow);
       if (cancelledResult.error) {
         return jsonResponse({ error: "キャンセルに失敗しました", detail: cancelledResult.error.message }, 500);
       }
       if (!cancelledResult.data) return jsonResponse({ error: "予約が見つかりません" }, 404);
-      const cancelled = cancelledResult.data;
 
+      await recordAdminReservationChange({
+        supabase,
+        request,
+        operator,
+        action: "cancel",
+        before: cur,
+        after: cancelledResult.data,
+        member,
+      });
+
+      let karteRecorded = false;
       let karteWarning: string | null = null;
-      const trainerId = String(cancelled.trainer_id ?? cur.trainer_id ?? "");
-      if (plan.karte && cur.member_id && plan.karte.date && trainerId) {
+      if (plan.karte && cur.member_id && plan.karte.date) {
         const recorded = await insertConsumedCancelNote(supabase, {
           memberId: cur.member_id,
           storeId: String(cur.store_id),
-          trainerId,
+          trainerId: operator.trainerId,
           date: plan.karte.date,
           content: plan.karte.content,
         });
+        karteRecorded = recorded.ok;
         if (!recorded.ok) {
           console.error("consumed cancel karte insert failed", recorded.error);
           karteWarning = "予約はキャンセルしましたが、カルテへの消化記録が保存できませんでした";
         }
       }
-
-      try {
-        const lineUserId = (member as any)?.line_user_id as string | null | undefined;
-        if (lineUserId) {
-          const { data: store } = await (supabase as any).from("stores").select("id, name").eq("id", cancelled.store_id).maybeSingle();
-          const line = lineTokenForMember(member, store?.name ?? "");
-          const text = messageForAdminCancel({ storeName: store?.name ?? "", startAtUtcIso: cancelled.start_at, endAtUtcIso: cancelled.end_at });
-          await pushLineMessage({ to: lineUserId, text, token: line.token, debug: { storeName: store?.name ?? "", memberCode: member?.member_code ?? "", lineChannelSource: line.source, lineChannelKey: line.channelKey, hasToken: Boolean(line.token) } });
-        }
-      } catch (e) {
-        console.error("LINE push unexpected error", e);
-      }
-
-      return jsonResponse({ reservation: cancelled, karte_warning: karteWarning }, 200);
+      return jsonResponse(
+        { reservation: cancelledResult.data, karte_recorded: karteRecorded, karte_warning: karteWarning },
+        200
+      );
     }
 
     // reschedule
@@ -445,6 +562,22 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
         .eq("id", store_id)
         .maybeSingle();
       if (storeErr) return jsonResponse({ error: "店舗の取得に失敗しました", detail: storeErr.message }, 500);
+
+      const currentYmd = dayjs(cur.start_at).tz("Asia/Tokyo").format("YYYY-MM-DD");
+      let currentStoreName = storeRow?.name ?? "";
+      if (String(cur.store_id) !== String(store_id)) {
+        const currentStore = await supabase.from("stores").select("name").eq("id", cur.store_id).maybeSingle();
+        if (currentStore.error) {
+          return jsonResponse({ error: "店舗の取得に失敗しました", detail: currentStore.error.message }, 500);
+        }
+        currentStoreName = currentStore.data?.name ?? "";
+      }
+      if (
+        isSakuragichoSameDayFreeze({ storeName: currentStoreName, dateYmd: currentYmd }) ||
+        isSakuragichoSameDayFreeze({ storeName: storeRow?.name, dateYmd })
+      ) {
+        return jsonResponse({ error: SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE }, 409);
+      }
 
       const shifts = await fetchShiftsForCapacityCheck({ supabase, store_id, dateYmd });
       const tid = (cur as any).trainer_id as string | null | undefined;
@@ -526,26 +659,15 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
         if (q2?.error) return jsonResponse({ error: "予約変更に失敗しました", detail: q2.error.message }, 500);
         if (!q2?.data) return jsonResponse({ error: "予約が見つかりません" }, 404);
         const updated2 = { ...(q2.data ?? {}), guest_name: null, blocks_capacity: true } as any;
-
-        try {
-          const lineUserId = (member as any)?.line_user_id as string | null | undefined;
-          if (lineUserId) {
-            const { data: store } = await (supabase as any).from("stores").select("id, name").eq("id", updated2.store_id).maybeSingle();
-            const line = lineTokenForMember(member, store?.name ?? "");
-            const st = String(updated2.session_type ?? "store");
-            const sessionTypeNormalized: "store" | "online" = st === "online" ? "online" : "store";
-            const text = messageForAdminReschedule({
-              storeName: store?.name ?? "",
-              startAtUtcIso: updated2.start_at,
-              endAtUtcIso: updated2.end_at,
-              sessionType: sessionTypeNormalized,
-            });
-            await pushLineMessage({ to: lineUserId, text, token: line.token, debug: { storeName: store?.name ?? "", memberCode: member?.member_code ?? "", lineChannelSource: line.source, lineChannelKey: line.channelKey, hasToken: Boolean(line.token) } });
-          }
-        } catch (e) {
-          console.error("LINE push unexpected error", e);
-        }
-
+        await recordAdminReservationChange({
+          supabase,
+          request,
+          operator,
+          action: "reschedule",
+          before: cur,
+          after: updated2,
+          member,
+        });
         return jsonResponse({ reservation: updated2 }, 200);
       }
 
@@ -553,25 +675,15 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
     }
     if (!updated) return jsonResponse({ error: "予約が見つかりません" }, 404);
 
-    try {
-      const lineUserId = (member as any)?.line_user_id as string | null | undefined;
-      if (lineUserId) {
-        const { data: store } = await (supabase as any).from("stores").select("id, name").eq("id", updated.store_id).maybeSingle();
-        const line = lineTokenForMember(member, store?.name ?? "");
-        const st = String(updated.session_type ?? "store");
-        const sessionTypeNormalized: "store" | "online" = st === "online" ? "online" : "store";
-        const text = messageForAdminReschedule({
-          storeName: store?.name ?? "",
-          startAtUtcIso: updated.start_at,
-          endAtUtcIso: updated.end_at,
-          sessionType: sessionTypeNormalized,
-        });
-        await pushLineMessage({ to: lineUserId, text, token: line.token, debug: { storeName: store?.name ?? "", memberCode: member?.member_code ?? "", lineChannelSource: line.source, lineChannelKey: line.channelKey, hasToken: Boolean(line.token) } });
-      }
-    } catch (e) {
-      console.error("LINE push unexpected error", e);
-    }
-
+    await recordAdminReservationChange({
+      supabase,
+      request,
+      operator,
+      action: "reschedule",
+      before: cur,
+      after: updated,
+      member,
+    });
     return jsonResponse({ reservation: updated }, 200);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
