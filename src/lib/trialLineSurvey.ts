@@ -265,7 +265,7 @@ function applyPick(
   }
   if (state.step === "when" && isWhen(value)) {
     const next: TrialSurveyState = { ...state, when: value, step: "done" };
-    return { state: next, messages: [completionMessage(next)] };
+    return { state: next, messages: completionMessages(next, ctx) };
   }
   return null;
 }
@@ -330,7 +330,15 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
   });
 }
 
-function completionMessage(state: TrialSurveyState): LineOutbound {
+export function trialBookingUrl(state: TrialSurveyState, ctx: SurveyLinkContext): string | null {
+  if (!sendsBookingForm(state.when)) return null;
+  const encoded = encodeSurveyState({ ...state, step: "done" });
+  const sig = signSurveyLink(ctx.userId, encoded, ctx.secret);
+  const params = new URLSearchParams({ u: ctx.userId, s: encoded, sig });
+  return `${ctx.origin}/trial-booking?${params}`;
+}
+
+function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutbound[] {
   const lines = [
     "ありがとうございます。",
     "",
@@ -343,12 +351,36 @@ function completionMessage(state: TrialSurveyState): LineOutbound {
   lines.push(`きっかけ: ${state.triggers.map((code) => TRIGGER_LABEL[code]).join("、")}`);
   lines.push(`始める時期: ${state.when ? WHEN_LABEL[state.when] : ""}`);
   lines.push("");
-  if (sendsBookingForm(state.when)) {
-    lines.push("体験の予約フォームは、準備でき次第このトークにお送りします。");
-  } else {
+  const url = trialBookingUrl(state, ctx);
+  if (!url) {
     lines.push("来月に合わせて、空きが出たタイミングでご案内します。");
+    return [textMessage(lines.join("\n"))];
   }
-  return textMessage(lines.join("\n"));
+  lines.push("上野店の空きから、体験の日時を選べます。");
+  return [
+    textMessage(lines.join("\n")),
+    {
+      type: "flex",
+      altText: "上野店の体験予約",
+      contents: {
+        type: "bubble",
+        body: {
+          type: "box",
+          layout: "vertical",
+          contents: [
+            { type: "text", text: "上野店の体験予約", weight: "bold", size: "md", wrap: true },
+            { type: "text", text: "お名前と日時を選んで予約できます。", size: "xs", color: "#6B7280", wrap: true, margin: "md" },
+            {
+              type: "button",
+              style: "primary",
+              margin: "lg",
+              action: { type: "uri", label: "予約する", uri: url },
+            },
+          ],
+        },
+      },
+    },
+  ];
 }
 
 function multiButton(label: string, value: string, selected: boolean): CardButton {

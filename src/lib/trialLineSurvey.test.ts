@@ -9,6 +9,7 @@ import {
   encodeSurveyState,
   postbackData,
   sendsBookingForm,
+  trialBookingUrl,
   verifySurveyLink,
   signSurveyLink,
   type TrialSurveyState,
@@ -82,9 +83,14 @@ describe("体験用アンケート", () => {
     assert.equal(sendsBookingForm("think"), true);
     assert.equal(sendsBookingForm("try"), true);
     assert.equal(sendsBookingForm("next"), false);
-    const done = applySurveyPostback("s=when&g=f&e=0&c=d&p=3m&t=r", "pick", "next", ctx);
-    assert.equal(done?.state.step, "done");
-    assert.match(String(done?.messages[0]?.text), /来月に合わせて/);
+    const later = applySurveyPostback("s=when&g=f&e=0&c=d&p=3m&t=r", "pick", "next", ctx);
+    assert.equal(later?.state.step, "done");
+    assert.match(String(later?.messages[0]?.text), /来月に合わせて/);
+    assert.equal(later?.messages.length, 1);
+    const book = applySurveyPostback("s=when&g=f&e=0&c=d&p=3m&t=r", "pick", "now", ctx);
+    assert.equal(book?.state.step, "done");
+    assert.match(JSON.stringify(book?.messages), /予約する/);
+    assert.match(String(trialBookingUrl(book!.state, ctx)), /\/trial-booking\?/);
   });
 
   it("カードのボタンデータは300文字以内で、選択リンクを検証できる", () => {

@@ -109,6 +109,30 @@ async function loadBreaksByShiftId(supabase: any, shiftIds: string[]): Promise<M
   return map;
 }
 
+/** その時間に出勤しているトレーナーID（休憩中は除く。予約の有無は見ない） */
+export async function trainerIdsForStoreSlot(
+  supabase: any,
+  storeId: string,
+  startAt: string,
+  endAt: string
+): Promise<string[]> {
+  const start = DateTime.fromISO(startAt).setZone("Asia/Tokyo");
+  const end = DateTime.fromISO(endAt).setZone("Asia/Tokyo");
+  const ymd = start.toISODate() || "";
+  if (!storeId || !ymd || !start.isValid || !end.isValid) return [];
+  const shifts = await loadShiftsForStoreDate(supabase, storeId, ymd);
+  const breaks = await loadBreaksByShiftId(
+    supabase,
+    shifts.map((shift) => shift.id)
+  );
+  return trainerIdsOnShiftForSlot({
+    shifts,
+    breaksByShiftId: breaks,
+    slotStartMin: start.hour * 60 + start.minute,
+    slotEndMin: end.hour * 60 + end.minute,
+  });
+}
+
 /** 予約枠ごとに、その時間の出勤トレーナー名を返す（休憩中は除く） */
 export async function fetchOnShiftTrainerNamesBySlots(
   supabase: any,
