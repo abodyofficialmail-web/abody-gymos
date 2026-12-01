@@ -2,6 +2,7 @@ import { DateTime } from "luxon";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { lineChannelKeyForStoreName } from "@/lib/lineChannel";
+import { countsAsMemberLineFollow } from "@/lib/lineTrialChannel";
 import type { AdsMarketingReport, AdsReportKind, StoreAdsSlice } from "@/lib/marketing/types";
 
 const TZ = "Asia/Tokyo";
@@ -124,7 +125,9 @@ export async function loadAdsMarketingReport(params: {
   const lineSnapByStoreDate = asMap((lineSnapQ.data ?? []) as any[], (r) => `${r.store_id}:${r.snapshot_date}`);
 
   const slices: StoreAdsSlice[] = stores.map((store) => {
-    const events = ((followsQ.data ?? []) as any[]).filter((e) => String(e.store_id ?? "") === store.id);
+    const events = ((followsQ.data ?? []) as any[]).filter(
+      (e) => String(e.store_id ?? "") === store.id && countsAsMemberLineFollow(e.line_channel_key)
+    );
     const hourCounts = emptyHourCounts();
     const weekdayCounts = emptyWeekdayCounts();
     const followUsers = new Set<string>();

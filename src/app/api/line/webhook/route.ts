@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendGoalHearingInviteForMember } from "@/lib/goalHearingInviteSend";
 import { recordLineFollowEvent } from "@/lib/marketing/lineFollowEvents";
 import type { LineChannelKey } from "@/lib/lineChannel";
+import { getTrialLineChannelConfigs, type TrialLineChannelKey } from "@/lib/lineTrialChannel";
 import {
   opsKindLabel,
   parseTrainerOpsCommand,
@@ -85,15 +86,22 @@ function getLineChannelConfigs(): Array<{ key: ChannelKey; secret?: string; toke
   ];
 }
 
-function detectChannelBySignature(rawBody: string, signature: string | null): {
-  ok: true;
-  key: ChannelKey;
-  token: string;
-} | { ok: false } {
+type DetectedLineChannel =
+  | { ok: true; role: "member"; key: ChannelKey; token: string }
+  | { ok: true; role: "trial"; key: TrialLineChannelKey; token: string; storeName: string }
+  | { ok: false };
+
+function detectChannelBySignature(rawBody: string, signature: string | null): DetectedLineChannel {
   for (const c of getLineChannelConfigs()) {
     if (!c.secret || !c.token) continue;
     if (verifyLineSignature(rawBody, signature, c.secret)) {
-      return { ok: true, key: c.key, token: c.token };
+      return { ok: true, role: "member", key: c.key, token: c.token };
+    }
+  }
+  for (const c of getTrialLineChannelConfigs()) {
+    if (!c.secret || !c.token) continue;
+    if (verifyLineSignature(rawBody, signature, c.secret)) {
+      return { ok: true, role: "trial", key: c.key, token: c.token, storeName: c.storeName };
     }
   }
   return { ok: false };
@@ -307,12 +315,6 @@ export async function POST(request: Request) {
     console.log("channel判定", { destination: body.destination ?? null, matched: null });
     return new Response(null, { status: 401 });
   }
-  const channelKey = detected.key;
-  const replyTokenForChannel = detected.token;
-
-  // 現時点では store_id をチャネルに紐付けていない（予約時に店舗選択する仕様）
-  console.log("channel判定", { channelId: body.destination ?? null, store_id: null, channelKey });
-
   let supabase: SupabaseClient<Database>;
   try {
     supabase = createServiceSupabase();
@@ -320,6 +322,42 @@ export async function POST(request: Request) {
     console.error(e);
     return new Response(null, { status: 500 });
   }
+
+  if (detected.role === "trial") {
+    console.log("channel判定", {
+      channelId: body.destination ?? null,
+      role: "trial",
+      channelKey: detected.key,
+      storeName: detected.storeName,
+    });
+    for (const event of body.events ?? []) {
+      const groupId = event.source?.groupId?.trim() || "";
+      const roomId = event.source?.roomId?.trim() || "";
+      if (event.source?.type === "group" || event.source?.type === "room" || groupId || roomId) continue;
+      if (event.type !== "follow" && event.type !== "unfollow") continue;
+      const userId = event.source?.userId;
+      if (!userId) continue;
+      try {
+        await recordLineFollowEvent({
+          supabase,
+          channelKey: detected.key,
+          storeName: detected.storeName,
+          lineUserId: userId,
+          eventType: event.type === "unfollow" ? "unfollow" : "follow",
+          timestampMs: event.timestamp ?? null,
+        });
+      } catch (e) {
+        console.error("trial line follow event record failed", e);
+      }
+    }
+    return jsonResponse({ ok: true }, 200);
+  }
+
+  const channelKey = detected.key;
+  const replyTokenForChannel = detected.token;
+
+  // 現時点では store_id をチャネルに紐付けていない（予約時に店舗選択する仕様）
+  console.log("channel判定", { channelId: body.destination ?? null, role: "member", store_id: null, channelKey });
 
   const events = body.events ?? [];
   for (const event of events) {
