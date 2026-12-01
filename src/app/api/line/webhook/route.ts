@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendGoalHearingInviteForMember } from "@/lib/goalHearingInviteSend";
 import { recordLineFollowEvent } from "@/lib/marketing/lineFollowEvents";
 import type { LineChannelKey } from "@/lib/lineChannel";
+import { getAppUrl } from "@/lib/constants";
 import { getTrialLineChannelConfigs, type TrialLineChannelKey } from "@/lib/lineTrialChannel";
 import {
   applySurveyPostback,
@@ -13,6 +14,7 @@ import {
   encodeSurveyState,
   openingSurveyMessages,
   type LineOutbound,
+  type SurveyLinkContext,
   type TrialSurveyState,
 } from "@/lib/trialLineSurvey";
 import {
@@ -118,6 +120,14 @@ function detectChannelBySignature(rawBody: string, signature: string | null): De
 }
 
 const TRIAL_SURVEY_PREFIX = "TRIAL:";
+
+function trialSurveyContext(userId: string): SurveyLinkContext {
+  return {
+    userId,
+    origin: getAppUrl(),
+    secret: process.env.LINE_TRIAL_CHANNEL_SECRET_UENO ?? "",
+  };
+}
 
 async function loadTrialSurveyState(
   supabase: SupabaseClient<Database>,
@@ -397,7 +407,7 @@ export async function POST(request: Request) {
         if (event.type === "follow" && event.replyToken) {
           try {
             await saveTrialSurveyState(supabase, userId, { step: "gender", concerns: [], triggers: [] });
-            await replyLineMessages(detected.token, event.replyToken, openingSurveyMessages());
+            await replyLineMessages(detected.token, event.replyToken, openingSurveyMessages(trialSurveyContext(userId)));
           } catch (e) {
             console.error("trial survey opening failed", e);
           }
@@ -410,16 +420,20 @@ export async function POST(request: Request) {
         const saved = await loadTrialSurveyState(supabase, userId);
         const postback = event.postback?.data ?? "";
         const text = event.message?.type === "text" ? event.message.text ?? "" : "";
+        const surveyCtx = trialSurveyContext(userId);
         let next: { state: TrialSurveyState; messages: LineOutbound[] } | null = null;
         if (postback.startsWith("ts|")) {
           const [, encoded = "", action = "", value = ""] = postback.split("|");
-          next = applySurveyPostback(encoded, action, value);
+          next = applySurveyPostback(encoded, action, value, surveyCtx);
         } else if (text && saved?.step === "other") {
-          next = applySurveyText(saved, text);
+          next = applySurveyText(saved, text, surveyCtx);
         } else if (text && !saved) {
-          next = { state: { step: "gender", concerns: [], triggers: [] }, messages: openingSurveyMessages() };
+          next = { state: { step: "gender", concerns: [], triggers: [] }, messages: openingSurveyMessages(surveyCtx) };
         } else if (text && saved && saved.step !== "done") {
-          next = { state: saved, messages: [{ type: "text", text: "カードのボタンから選んでください。" }] };
+          next = applySurveyPostback(encodeSurveyState(saved), "next", "", surveyCtx) ?? {
+            state: saved,
+            messages: [{ type: "text", text: "カードのボタンから選んでください。" }],
+          };
         }
         if (!next) continue;
         await saveTrialSurveyState(supabase, userId, next.state);

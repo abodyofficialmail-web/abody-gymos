@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from "crypto";
+
 export type TrialGender = "m" | "f";
 export type TrialExp = "0" | "1" | "2";
 export type TrialConcern = "d" | "b" | "p" | "h" | "o";
@@ -18,6 +20,21 @@ export type TrialSurveyState = {
 };
 
 export type LineOutbound = Record<string, unknown>;
+
+export type SurveyLinkContext = {
+  userId: string;
+  origin: string;
+  secret: string;
+};
+
+const STEP_IMAGE: Partial<Record<TrialStep, string>> = {
+  gender: "/trial-survey-images/gender.jpg",
+  exp: "/trial-survey-images/exp.jpg",
+  concern: "/trial-survey-images/concern.jpg",
+  period: "/trial-survey-images/period.jpg",
+  trigger: "/trial-survey-images/trigger.jpg",
+  when: "/trial-survey-images/when.jpg",
+};
 
 const CONCERN_ORDER: TrialConcern[] = ["d", "b", "p", "h", "o"];
 const TRIGGER_ORDER: TrialTrigger[] = ["u", "r", "s", "c", "f"];
@@ -96,57 +113,110 @@ export function decodeSurveyState(raw: string): TrialSurveyState | null {
   return state;
 }
 
-export function openingSurveyMessages(): LineOutbound[] {
+export function openingSurveyMessages(ctx: SurveyLinkContext): LineOutbound[] {
   return [
     textMessage("友だち追加ありがとうございます。上野店です。\n体験のご案内の前に、6つだけ聞かせてください。"),
-    questionCard(emptyTrialSurveyState()),
+    questionCard(emptyTrialSurveyState(), ctx),
   ];
 }
 
-export function applySurveyPostback(encoded: string, action: string, value: string): { state: TrialSurveyState; messages: LineOutbound[] } | null {
+export function applySurveyPostback(
+  encoded: string,
+  action: string,
+  value: string,
+  ctx: SurveyLinkContext
+): { state: TrialSurveyState; messages: LineOutbound[] } | null {
   const state = decodeSurveyState(encoded);
   if (!state || state.step === "done" || state.step === "other") return null;
-  if (action === "next") return advanceMulti(state);
-  if (action === "pick") return applyPick(state, value);
+  if (state.step === "concern" || state.step === "trigger") {
+    return { state, messages: [textMessage("当てはまるものを、まとめて選んでください。"), questionCard(state, ctx)] };
+  }
+  if (action === "pick") return applyPick(state, value, ctx);
   return null;
 }
 
-export function applySurveyText(state: TrialSurveyState, text: string): { state: TrialSurveyState; messages: LineOutbound[] } | null {
+export function applySurveyText(
+  state: TrialSurveyState,
+  text: string,
+  ctx: SurveyLinkContext
+): { state: TrialSurveyState; messages: LineOutbound[] } | null {
   if (state.step !== "other") return null;
   const note = text.trim().slice(0, 40);
   if (!note) {
     return { state, messages: [textMessage("その他の内容を、ひとことで送ってください。")] };
   }
   const next: TrialSurveyState = { ...state, otherText: note, step: "period" };
-  return { state: next, messages: [questionCard(next)] };
+  return { state: next, messages: [questionCard(next, ctx)] };
+}
+
+export function applyMultiSubmit(
+  state: TrialSurveyState,
+  values: string[],
+  otherText: string | undefined,
+  ctx: SurveyLinkContext
+): { ok: true; state: TrialSurveyState; messages: LineOutbound[] } | { ok: false; error: string } {
+  if (state.step === "concern") {
+    const concerns = values.filter(isConcern);
+    if (concerns.length === 0) return { ok: false, error: "1つ以上選んでください。" };
+    const note = otherText?.trim().slice(0, 40) ?? "";
+    if (concerns.includes("o") && !note) {
+      const next: TrialSurveyState = { ...state, concerns, step: "other" };
+      return { ok: true, state: next, messages: [textMessage("その他の内容を、ひとことで送ってください。")] };
+    }
+    const next: TrialSurveyState = { ...state, concerns, otherText: note || undefined, step: "period" };
+    return { ok: true, state: next, messages: [questionCard(next, ctx)] };
+  }
+  if (state.step === "trigger") {
+    const triggers = values.filter(isTrigger);
+    if (triggers.length === 0) return { ok: false, error: "1つ以上選んでください。" };
+    const next: TrialSurveyState = { ...state, triggers, step: "when" };
+    return { ok: true, state: next, messages: [questionCard(next, ctx)] };
+  }
+  return { ok: false, error: "この質問はまとめて選べません。" };
+}
+
+export function multiOptions(state: TrialSurveyState): Array<{ value: string; label: string }> {
+  if (state.step === "concern") {
+    return CONCERN_ORDER.map((value) => ({ value, label: concernLabel(state.gender, value) }));
+  }
+  if (state.step === "trigger") {
+    return TRIGGER_ORDER.map((value) => ({ value, label: TRIGGER_LABEL[value] }));
+  }
+  return [];
+}
+
+export function signSurveyLink(userId: string, encoded: string, secret: string): string {
+  return createHmac("sha256", secret).update(`${userId}\n${encoded}`).digest("base64url");
+}
+
+export function verifySurveyLink(userId: string, encoded: string, sig: string, secret: string): boolean {
+  if (!secret || !userId || !encoded || !sig) return false;
+  const expected = signSurveyLink(userId, encoded, secret);
+  const a = Buffer.from(expected);
+  const b = Buffer.from(sig);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 export function postbackData(state: TrialSurveyState, action: "pick" | "next", value = ""): string {
   return `ts|${encodeSurveyState(state)}|${action}|${value}`;
 }
 
-function applyPick(state: TrialSurveyState, value: string): { state: TrialSurveyState; messages: LineOutbound[] } | null {
+function applyPick(
+  state: TrialSurveyState,
+  value: string,
+  ctx: SurveyLinkContext
+): { state: TrialSurveyState; messages: LineOutbound[] } | null {
   if (state.step === "gender" && (value === "m" || value === "f")) {
     const next: TrialSurveyState = { ...state, gender: value, step: "exp" };
-    return { state: next, messages: [questionCard(next)] };
+    return { state: next, messages: [questionCard(next, ctx)] };
   }
   if (state.step === "exp" && (value === "0" || value === "1" || value === "2")) {
     const next: TrialSurveyState = { ...state, exp: value, step: "concern" };
-    return { state: next, messages: [questionCard(next)] };
-  }
-  if (state.step === "concern" && isConcern(value)) {
-    const concerns = toggle(state.concerns, value);
-    const next: TrialSurveyState = { ...state, concerns };
-    return { state: next, messages: [questionCard(next)] };
+    return { state: next, messages: [questionCard(next, ctx)] };
   }
   if (state.step === "period" && isPeriod(value)) {
     const next: TrialSurveyState = { ...state, period: value, step: "trigger" };
-    return { state: next, messages: [questionCard(next)] };
-  }
-  if (state.step === "trigger" && isTrigger(value)) {
-    const triggers = toggle(state.triggers, value);
-    const next: TrialSurveyState = { ...state, triggers };
-    return { state: next, messages: [questionCard(next)] };
+    return { state: next, messages: [questionCard(next, ctx)] };
   }
   if (state.step === "when" && isWhen(value)) {
     const next: TrialSurveyState = { ...state, when: value, step: "done" };
@@ -155,31 +225,9 @@ function applyPick(state: TrialSurveyState, value: string): { state: TrialSurvey
   return null;
 }
 
-function advanceMulti(state: TrialSurveyState): { state: TrialSurveyState; messages: LineOutbound[] } {
-  if (state.step === "concern") {
-    if (state.concerns.length === 0) {
-      return { state, messages: [textMessage("1つ以上選んでください。"), questionCard(state)] };
-    }
-    if (state.concerns.includes("o") && !state.otherText) {
-      const next: TrialSurveyState = { ...state, step: "other" };
-      return { state: next, messages: [textMessage("その他の内容を、ひとことで送ってください。")] };
-    }
-    const next: TrialSurveyState = { ...state, step: "period" };
-    return { state: next, messages: [questionCard(next)] };
-  }
-  if (state.step === "trigger") {
-    if (state.triggers.length === 0) {
-      return { state, messages: [textMessage("1つ以上選んでください。"), questionCard(state)] };
-    }
-    const next: TrialSurveyState = { ...state, step: "when" };
-    return { state: next, messages: [questionCard(next)] };
-  }
-  return { state, messages: [questionCard(state)] };
-}
-
-function questionCard(state: TrialSurveyState): LineOutbound {
+function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutbound {
   if (state.step === "gender") {
-    return card({
+    return card(ctx.origin, {
       step: "1/6",
       title: "性別を教えてください。",
       state,
@@ -190,7 +238,7 @@ function questionCard(state: TrialSurveyState): LineOutbound {
     });
   }
   if (state.step === "exp") {
-    return card({
+    return card(ctx.origin, {
       step: "2/6",
       title: "運動はどのくらいしていますか？",
       state,
@@ -198,18 +246,17 @@ function questionCard(state: TrialSurveyState): LineOutbound {
     });
   }
   if (state.step === "concern") {
-    return card({
+    return card(ctx.origin, {
       step: "3/6",
       title: "今の悩みを教えてください。",
-      note: "複数選べます。選んだあと「次へ」を押してください。",
+      note: "当てはまるものを、まとめて選べます。",
       state,
-      selected: state.concerns,
-      buttons: CONCERN_ORDER.map((value) => ({ label: concernLabel(state.gender, value), value })),
-      next: true,
+      linkLabel: "まとめて選ぶ",
+      linkUrl: surveyFormUrl(state, ctx),
     });
   }
   if (state.step === "period") {
-    return card({
+    return card(ctx.origin, {
       step: "4/6",
       title: "どれくらいの期間で変わりたいですか？",
       state,
@@ -217,17 +264,16 @@ function questionCard(state: TrialSurveyState): LineOutbound {
     });
   }
   if (state.step === "trigger") {
-    return card({
+    return card(ctx.origin, {
       step: "5/6",
       title: "Abodyが気になったきっかけを教えてください。",
-      note: "複数選べます。選んだあと「次へ」を押してください。",
+      note: "当てはまるものを、まとめて選べます。",
       state,
-      selected: state.triggers,
-      buttons: TRIGGER_ORDER.map((value) => ({ label: TRIGGER_LABEL[value], value })),
-      next: true,
+      linkLabel: "まとめて選ぶ",
+      linkUrl: surveyFormUrl(state, ctx),
     });
   }
-  return card({
+  return card(ctx.origin, {
     step: "6/6",
     title: "いつからボディメイクやパーソナルをしたいですか？",
     state,
@@ -256,15 +302,25 @@ function completionMessage(state: TrialSurveyState): LineOutbound {
   return textMessage(lines.join("\n"));
 }
 
-function card(input: {
-  step: string;
-  title: string;
-  note?: string;
-  state: TrialSurveyState;
-  buttons: Array<{ label: string; value: string }>;
-  selected?: string[];
-  next?: boolean;
-}): LineOutbound {
+function surveyFormUrl(state: TrialSurveyState, ctx: SurveyLinkContext): string {
+  const encoded = encodeSurveyState(state);
+  const sig = signSurveyLink(ctx.userId, encoded, ctx.secret);
+  const params = new URLSearchParams({ u: ctx.userId, s: encoded, sig });
+  return `${ctx.origin}/trial-survey?${params}`;
+}
+
+function card(
+  origin: string,
+  input: {
+    step: string;
+    title: string;
+    note?: string;
+    state: TrialSurveyState;
+    buttons?: Array<{ label: string; value: string }>;
+    linkLabel?: string;
+    linkUrl?: string;
+  }
+): LineOutbound {
   const contents: Record<string, unknown>[] = [
     { type: "text", text: input.step, size: "xs", color: "#6B7280" },
     { type: "text", text: input.title, weight: "bold", size: "md", wrap: true, margin: "md" },
@@ -272,40 +328,44 @@ function card(input: {
   if (input.note) {
     contents.push({ type: "text", text: input.note, size: "xs", color: "#6B7280", wrap: true, margin: "sm" });
   }
-  for (const button of input.buttons) {
-    const selected = input.selected?.includes(button.value);
+  for (const button of input.buttons ?? []) {
     contents.push({
       type: "button",
-      style: selected ? "primary" : "secondary",
+      style: "secondary",
       margin: "md",
       height: "sm",
       action: {
         type: "postback",
-        label: `${selected ? "✓ " : ""}${button.label}`.slice(0, 40),
+        label: button.label.slice(0, 40),
         data: postbackData(input.state, "pick", button.value),
         displayText: button.label,
       },
     });
   }
-  if (input.next) {
+  if (input.linkLabel && input.linkUrl) {
     contents.push({
       type: "button",
       style: "primary",
       margin: "md",
       height: "sm",
-      action: {
-        type: "postback",
-        label: "次へ",
-        data: postbackData(input.state, "next"),
-        displayText: "次へ",
-      },
+      action: { type: "uri", label: input.linkLabel.slice(0, 40), uri: input.linkUrl },
     });
   }
+  const imagePath = STEP_IMAGE[input.state.step];
   return {
     type: "flex",
     altText: input.title,
     contents: {
       type: "bubble",
+      hero: imagePath
+        ? {
+            type: "image",
+            url: `${origin}${imagePath}`,
+            size: "full",
+            aspectRatio: "20:13",
+            aspectMode: "cover",
+          }
+        : undefined,
       body: { type: "box", layout: "vertical", contents },
     },
   };
@@ -313,10 +373,6 @@ function card(input: {
 
 function textMessage(text: string): LineOutbound {
   return { type: "text", text };
-}
-
-function toggle<T extends string>(list: T[], value: T): T[] {
-  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 }
 
 function isStep(value: string): value is TrialStep {
