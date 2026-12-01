@@ -7,6 +7,15 @@ import { recordLineFollowEvent } from "@/lib/marketing/lineFollowEvents";
 import type { LineChannelKey } from "@/lib/lineChannel";
 import { getTrialLineChannelConfigs, type TrialLineChannelKey } from "@/lib/lineTrialChannel";
 import {
+  applySurveyPostback,
+  applySurveyText,
+  decodeSurveyState,
+  encodeSurveyState,
+  openingSurveyMessages,
+  type LineOutbound,
+  type TrialSurveyState,
+} from "@/lib/trialLineSurvey";
+import {
   opsKindLabel,
   parseTrainerOpsCommand,
   saveTrainerOpsMessage,
@@ -32,6 +41,7 @@ type LineWebhookBody = {
     replyToken?: string;
     source?: { type?: string; userId?: string; groupId?: string; roomId?: string };
     message?: { type?: string; text?: string };
+    postback?: { data?: string };
   }>;
 };
 
@@ -107,6 +117,37 @@ function detectChannelBySignature(rawBody: string, signature: string | null): De
   return { ok: false };
 }
 
+const TRIAL_SURVEY_PREFIX = "TRIAL:";
+
+async function loadTrialSurveyState(
+  supabase: SupabaseClient<Database>,
+  userId: string
+): Promise<TrialSurveyState | null> {
+  const { data, error } = await supabase.from("line_sessions").select("temp_member_code").eq("user_id", userId).maybeSingle();
+  if (error) {
+    console.error("trial survey load failed", error.message);
+    return null;
+  }
+  const raw = String(data?.temp_member_code ?? "");
+  if (!raw.startsWith(TRIAL_SURVEY_PREFIX)) return null;
+  return decodeSurveyState(raw.slice(TRIAL_SURVEY_PREFIX.length));
+}
+
+async function saveTrialSurveyState(supabase: SupabaseClient<Database>, userId: string, state: TrialSurveyState) {
+  const now = new Date().toISOString();
+  const { error } = await supabase.from("line_sessions").upsert(
+    {
+      user_id: userId,
+      status: "idle",
+      temp_member_id: null,
+      temp_member_code: `${TRIAL_SURVEY_PREFIX}${encodeSurveyState(state)}`,
+      updated_at: now,
+    },
+    { onConflict: "user_id" }
+  );
+  if (error) console.error("trial survey save failed", error.message);
+}
+
 function createServiceSupabase(): SupabaseClient<Database> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -119,6 +160,10 @@ function createServiceSupabase(): SupabaseClient<Database> {
 }
 
 async function replyMessage(token: string, replyToken: string, text: string) {
+  await replyLineMessages(token, replyToken, [{ type: "text", text }]);
+}
+
+async function replyLineMessages(token: string, replyToken: string, messages: LineOutbound[]) {
   const res = await fetch("https://api.line.me/v2/bot/message/reply", {
     method: "POST",
     headers: {
@@ -127,7 +172,7 @@ async function replyMessage(token: string, replyToken: string, text: string) {
     },
     body: JSON.stringify({
       replyToken,
-      messages: [{ type: "text", text }],
+      messages,
     }),
   });
   if (!res.ok) {
@@ -334,20 +379,53 @@ export async function POST(request: Request) {
       const groupId = event.source?.groupId?.trim() || "";
       const roomId = event.source?.roomId?.trim() || "";
       if (event.source?.type === "group" || event.source?.type === "room" || groupId || roomId) continue;
-      if (event.type !== "follow" && event.type !== "unfollow") continue;
       const userId = event.source?.userId;
       if (!userId) continue;
+      if (event.type === "follow" || event.type === "unfollow") {
+        try {
+          await recordLineFollowEvent({
+            supabase,
+            channelKey: detected.key,
+            storeName: detected.storeName,
+            lineUserId: userId,
+            eventType: event.type === "unfollow" ? "unfollow" : "follow",
+            timestampMs: event.timestamp ?? null,
+          });
+        } catch (e) {
+          console.error("trial line follow event record failed", e);
+        }
+        if (event.type === "follow" && event.replyToken) {
+          try {
+            await saveTrialSurveyState(supabase, userId, { step: "gender", concerns: [], triggers: [] });
+            await replyLineMessages(detected.token, event.replyToken, openingSurveyMessages());
+          } catch (e) {
+            console.error("trial survey opening failed", e);
+          }
+        }
+        continue;
+      }
+      const replyToken = event.replyToken;
+      if (!replyToken) continue;
       try {
-        await recordLineFollowEvent({
-          supabase,
-          channelKey: detected.key,
-          storeName: detected.storeName,
-          lineUserId: userId,
-          eventType: event.type === "unfollow" ? "unfollow" : "follow",
-          timestampMs: event.timestamp ?? null,
-        });
+        const saved = await loadTrialSurveyState(supabase, userId);
+        const postback = event.postback?.data ?? "";
+        const text = event.message?.type === "text" ? event.message.text ?? "" : "";
+        let next: { state: TrialSurveyState; messages: LineOutbound[] } | null = null;
+        if (postback.startsWith("ts|")) {
+          const [, encoded = "", action = "", value = ""] = postback.split("|");
+          next = applySurveyPostback(encoded, action, value);
+        } else if (text && saved?.step === "other") {
+          next = applySurveyText(saved, text);
+        } else if (text && !saved) {
+          next = { state: { step: "gender", concerns: [], triggers: [] }, messages: openingSurveyMessages() };
+        } else if (text && saved && saved.step !== "done") {
+          next = { state: saved, messages: [{ type: "text", text: "カードのボタンから選んでください。" }] };
+        }
+        if (!next) continue;
+        await saveTrialSurveyState(supabase, userId, next.state);
+        await replyLineMessages(detected.token, replyToken, next.messages);
       } catch (e) {
-        console.error("trial line follow event record failed", e);
+        console.error("trial survey reply failed", e);
       }
     }
     return jsonResponse({ ok: true }, 200);
