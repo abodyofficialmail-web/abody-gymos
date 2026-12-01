@@ -30,13 +30,32 @@ describe("体験用アンケート", () => {
     assert.equal(exp.step, "concern");
     assert.equal(concernLabel(exp.gender, "b"), "筋力アップ");
     assert.equal(concernLabel("m", "b"), "バルクアップ");
-    const card = applySurveyPostback(encodeSurveyState(exp), "pick", "d", ctx);
+    const card = applySurveyPostback(encodeSurveyState(exp), "tog", "d", ctx);
     assert.equal(card?.state.step, "concern");
-    assert.match(JSON.stringify(card?.messages), /まとめて選ぶ/);
+    assert.deepEqual(card?.state.concerns, ["d"]);
+    assert.match(JSON.stringify(card?.messages), /✓ ダイエット/);
     assert.match(JSON.stringify(card?.messages), /trial-survey-images\/concern.jpg/);
+    assert.doesNotMatch(JSON.stringify(card?.messages), /まとめて選ぶ/);
   });
 
-  it("悩みは一度に複数送れて、その他のときは一文を聞く", () => {
+  it("悩みはカード上で複数✓して、次へでまとめて進む", () => {
+    const state: TrialSurveyState = { step: "concern", gender: "m", concerns: [], triggers: [] };
+    const diet = applySurveyPostback(encodeSurveyState(state), "tog", "d", ctx);
+    assert.ok(diet);
+    const both = applySurveyPostback(encodeSurveyState(diet.state), "tog", "p", ctx);
+    assert.ok(both);
+    assert.deepEqual(both.state.concerns, ["d", "p"]);
+    const off = applySurveyPostback(encodeSurveyState(both.state), "tog", "d", ctx);
+    assert.deepEqual(off?.state.concerns, ["p"]);
+    const next = applySurveyPostback(encodeSurveyState(both.state), "next", "", ctx);
+    assert.equal(next?.state.step, "period");
+    const other = applySurveyPostback(encodeSurveyState({ ...state, concerns: ["o"] }), "next", "", ctx);
+    assert.equal(other?.state.step, "other");
+    const empty = applySurveyPostback(encodeSurveyState(state), "next", "", ctx);
+    assert.equal(empty?.state.step, "concern");
+  });
+
+  it("悩みはフォームからも一度に複数送れて、その他のときは一文を聞く", () => {
     const state: TrialSurveyState = { step: "concern", gender: "m", concerns: [], triggers: [] };
     const submitted = applyMultiSubmit(state, ["d", "o"], "腰が痛い", ctx);
     assert.equal(submitted.ok, true);

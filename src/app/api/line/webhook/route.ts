@@ -430,7 +430,7 @@ export async function POST(request: Request) {
         } else if (text && !saved) {
           next = { state: { step: "gender", concerns: [], triggers: [] }, messages: openingSurveyMessages(surveyCtx) };
         } else if (text && saved && saved.step !== "done") {
-          next = applySurveyPostback(encodeSurveyState(saved), "next", "", surveyCtx) ?? {
+          next = applySurveyPostback(encodeSurveyState(saved), "show", "", surveyCtx) ?? {
             state: saved,
             messages: [{ type: "text", text: "カードのボタンから選んでください。" }],
           };

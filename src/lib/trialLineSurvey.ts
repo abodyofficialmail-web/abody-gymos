@@ -129,7 +129,9 @@ export function applySurveyPostback(
   const state = decodeSurveyState(encoded);
   if (!state || state.step === "done" || state.step === "other") return null;
   if (state.step === "concern" || state.step === "trigger") {
-    return { state, messages: [textMessage("当てはまるものを、まとめて選んでください。"), questionCard(state, ctx)] };
+    if (action === "next") return confirmMulti(state, ctx);
+    if (action === "tog" || action === "pick") return toggleMulti(state, value, ctx);
+    return { state, messages: [questionCard(state, ctx)] };
   }
   if (action === "pick") return applyPick(state, value, ctx);
   return null;
@@ -197,8 +199,51 @@ export function verifySurveyLink(userId: string, encoded: string, sig: string, s
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function postbackData(state: TrialSurveyState, action: "pick" | "next", value = ""): string {
+export function postbackData(state: TrialSurveyState, action: "pick" | "tog" | "next", value = ""): string {
   return `ts|${encodeSurveyState(state)}|${action}|${value}`;
+}
+
+function toggleMulti(
+  state: TrialSurveyState,
+  value: string,
+  ctx: SurveyLinkContext
+): { state: TrialSurveyState; messages: LineOutbound[] } | null {
+  if (state.step === "concern" && isConcern(value)) {
+    const next: TrialSurveyState = { ...state, concerns: toggleInOrder(state.concerns, value, CONCERN_ORDER) };
+    return { state: next, messages: [questionCard(next, ctx)] };
+  }
+  if (state.step === "trigger" && isTrigger(value)) {
+    const next: TrialSurveyState = { ...state, triggers: toggleInOrder(state.triggers, value, TRIGGER_ORDER) };
+    return { state: next, messages: [questionCard(next, ctx)] };
+  }
+  return { state, messages: [questionCard(state, ctx)] };
+}
+
+function confirmMulti(
+  state: TrialSurveyState,
+  ctx: SurveyLinkContext
+): { state: TrialSurveyState; messages: LineOutbound[] } {
+  if (state.step === "concern") {
+    if (state.concerns.length === 0) {
+      return { state, messages: [textMessage("1つ以上選んでください。"), questionCard(state, ctx)] };
+    }
+    if (state.concerns.includes("o") && !state.otherText) {
+      const next: TrialSurveyState = { ...state, step: "other" };
+      return { state: next, messages: [textMessage("その他の内容を、ひとことで送ってください。")] };
+    }
+    const next: TrialSurveyState = { ...state, step: "period" };
+    return { state: next, messages: [questionCard(next, ctx)] };
+  }
+  if (state.triggers.length === 0) {
+    return { state, messages: [textMessage("1つ以上選んでください。"), questionCard(state, ctx)] };
+  }
+  const next: TrialSurveyState = { ...state, step: "when" };
+  return { state: next, messages: [questionCard(next, ctx)] };
+}
+
+function toggleInOrder<T extends string>(current: T[], value: T, order: T[]): T[] {
+  const next = current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
+  return order.filter((item) => next.includes(item));
 }
 
 function applyPick(
@@ -249,10 +294,12 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
     return card(ctx.origin, {
       step: "3/6",
       title: "今の悩みを教えてください。",
-      note: "当てはまるものを、まとめて選べます。",
+      note: "当てはまるものを押すと✓が付きます。選んだら次へ。",
       state,
-      linkLabel: "まとめて選ぶ",
-      linkUrl: surveyFormUrl(state, ctx),
+      buttons: [
+        ...CONCERN_ORDER.map((value) => multiButton(concernLabel(state.gender, value), value, state.concerns.includes(value))),
+        nextButton(),
+      ],
     });
   }
   if (state.step === "period") {
@@ -267,10 +314,12 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
     return card(ctx.origin, {
       step: "5/6",
       title: "Abodyが気になったきっかけを教えてください。",
-      note: "当てはまるものを、まとめて選べます。",
+      note: "当てはまるものを押すと✓が付きます。選んだら次へ。",
       state,
-      linkLabel: "まとめて選ぶ",
-      linkUrl: surveyFormUrl(state, ctx),
+      buttons: [
+        ...TRIGGER_ORDER.map((value) => multiButton(TRIGGER_LABEL[value], value, state.triggers.includes(value))),
+        nextButton(),
+      ],
     });
   }
   return card(ctx.origin, {
@@ -302,12 +351,26 @@ function completionMessage(state: TrialSurveyState): LineOutbound {
   return textMessage(lines.join("\n"));
 }
 
-function surveyFormUrl(state: TrialSurveyState, ctx: SurveyLinkContext): string {
-  const encoded = encodeSurveyState(state);
-  const sig = signSurveyLink(ctx.userId, encoded, ctx.secret);
-  const params = new URLSearchParams({ u: ctx.userId, s: encoded, sig });
-  return `${ctx.origin}/trial-survey?${params}`;
+function multiButton(label: string, value: string, selected: boolean): CardButton {
+  return {
+    label: selected ? `✓ ${label}` : label,
+    value,
+    action: "tog",
+    style: selected ? "primary" : "secondary",
+  };
 }
+
+function nextButton(): CardButton {
+  return { label: "次へ", value: "", action: "next", style: "primary", displayText: "次へ" };
+}
+
+type CardButton = {
+  label: string;
+  value: string;
+  action?: "pick" | "tog" | "next";
+  style?: "primary" | "secondary";
+  displayText?: string;
+};
 
 function card(
   origin: string,
@@ -316,9 +379,7 @@ function card(
     title: string;
     note?: string;
     state: TrialSurveyState;
-    buttons?: Array<{ label: string; value: string }>;
-    linkLabel?: string;
-    linkUrl?: string;
+    buttons?: CardButton[];
   }
 ): LineOutbound {
   const contents: Record<string, unknown>[] = [
@@ -329,26 +390,19 @@ function card(
     contents.push({ type: "text", text: input.note, size: "xs", color: "#6B7280", wrap: true, margin: "sm" });
   }
   for (const button of input.buttons ?? []) {
+    const action: Record<string, unknown> = {
+      type: "postback",
+      label: button.label.slice(0, 40),
+      data: postbackData(input.state, button.action ?? "pick", button.value),
+    };
+    if (button.displayText !== undefined) action.displayText = button.displayText;
+    else if ((button.action ?? "pick") === "pick") action.displayText = button.label;
     contents.push({
       type: "button",
-      style: "secondary",
+      style: button.style ?? "secondary",
       margin: "md",
       height: "sm",
-      action: {
-        type: "postback",
-        label: button.label.slice(0, 40),
-        data: postbackData(input.state, "pick", button.value),
-        displayText: button.label,
-      },
-    });
-  }
-  if (input.linkLabel && input.linkUrl) {
-    contents.push({
-      type: "button",
-      style: "primary",
-      margin: "md",
-      height: "sm",
-      action: { type: "uri", label: input.linkLabel.slice(0, 40), uri: input.linkUrl },
+      action,
     });
   }
   const imagePath = STEP_IMAGE[input.state.step];
