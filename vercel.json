@@ -13,6 +13,10 @@
       "schedule": "30 13 * * *"
     },
     {
+      "path": "/api/cron/trainer-share-report",
+      "schedule": "0 0 27 * *"
+    },
+    {
       "path": "/api/cron/reservation-line-reminders",
       "schedule": "*/10 * * * *"
     },
