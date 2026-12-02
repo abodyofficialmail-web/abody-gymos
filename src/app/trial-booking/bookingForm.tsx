@@ -1,7 +1,7 @@
 "use client";
 
 import { DateTime } from "luxon";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 
 const TZ = "Asia/Tokyo";
 const RANKS = ["第1候補", "第2候補", "第3候補"] as const;
@@ -36,6 +36,34 @@ function formatChoice(choice: Choice) {
   if (!dt.isValid) return "";
   return dt.setLocale("ja").toFormat("M/d（ccc） HH:mm");
 }
+
+const page: CSSProperties = {
+  minHeight: "100vh",
+  background: "#f4f1ea",
+  color: "#1c1915",
+};
+
+const wrap: CSSProperties = {
+  maxWidth: 480,
+  margin: "0 auto",
+  padding: "24px 16px 40px",
+};
+
+const field: CSSProperties = {
+  display: "block",
+  width: "100%",
+  boxSizing: "border-box",
+  minHeight: 52,
+  marginTop: 6,
+  padding: "0 14px",
+  border: "1px solid #d7d0c4",
+  borderRadius: 12,
+  background: "#fff",
+  color: "#1c1915",
+  fontSize: 16,
+  lineHeight: "52px",
+  colorScheme: "light",
+};
 
 export function BookingForm(props: { userId: string; encoded: string; sig: string }) {
   const [name, setName] = useState("");
@@ -101,19 +129,27 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
 
   if (done.length > 0) {
     return (
-      <main className="min-h-screen bg-abody-ink text-abody-gold-soft">
-        <div className="mx-auto max-w-md px-6 py-14">
-          <p className="text-[11px] font-semibold tracking-[0.32em] text-abody-gold">UENO</p>
-          <h1 className="mt-4 font-serif text-4xl leading-tight">候補を受け付けました。</h1>
-          <p className="mt-4 text-sm leading-relaxed text-white/70">この3つの中から、上野店で1つ確定してご連絡します。</p>
-          <ol className="mt-8 space-y-3">
+      <main style={page}>
+        <div style={wrap}>
+          <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "#8a6430" }}>上野店</p>
+          <h1 style={{ margin: "10px 0 0", fontSize: 26, lineHeight: 1.4, fontWeight: 800 }}>候補を受け付けました</h1>
+          <p style={{ margin: "10px 0 0", fontSize: 15, lineHeight: 1.7, color: "#4a453d" }}>
+            この3つの中から、1つ確定してご連絡します。
+          </p>
+          <ol style={{ listStyle: "none", margin: "20px 0 0", padding: 0 }}>
             {done.map((label, index) => (
-              <li key={label} className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-4">
-                <span className="font-serif text-2xl text-abody-gold">{index + 1}</span>
-                <span>
-                  <span className="block text-[11px] tracking-[0.18em] text-white/45">{RANKS[index]}</span>
-                  <span className="mt-1 block text-base">{label}</span>
-                </span>
+              <li
+                key={label}
+                style={{
+                  marginTop: 10,
+                  padding: "14px 16px",
+                  borderRadius: 14,
+                  background: "#fff",
+                  border: "1px solid #e4ddd2",
+                }}
+              >
+                <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#8a6430" }}>{RANKS[index]}</span>
+                <span style={{ display: "block", marginTop: 4, fontSize: 18, fontWeight: 700 }}>{label}</span>
               </li>
             ))}
           </ol>
@@ -123,75 +159,82 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
   }
 
   return (
-    <main className="min-h-screen bg-abody-ink text-abody-gold-soft">
-      <div className="relative h-52 overflow-hidden">
-        <img src="/trial-survey-images/when.jpg" alt="" className="h-full w-full object-cover" />
-        <div className="absolute inset-0 bg-gradient-to-t from-abody-ink via-abody-ink/40 to-transparent" />
-        <p className="absolute bottom-5 left-6 text-[11px] font-semibold tracking-[0.32em] text-abody-gold">UENO · TRIAL</p>
-      </div>
-      <div className="mx-auto max-w-md px-6 pb-12">
-        <h1 className="font-serif text-4xl leading-tight">
+    <main style={page}>
+      <div style={wrap}>
+        <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "#8a6430" }}>上野店の体験</p>
+        <h1 style={{ margin: "10px 0 0", fontSize: 24, lineHeight: 1.45, fontWeight: 800 }}>
           希望の日時を
           <br />
-          3つ教えてください。
+          3つ教えてください
         </h1>
-        <p className="mt-4 text-sm leading-relaxed text-white/65">第1候補から第3候補まで送ります。空きを見て、その中から1つ確定します。</p>
+        <p style={{ margin: "10px 0 0", fontSize: 15, lineHeight: 1.7, color: "#4a453d" }}>
+          第1候補から第3候補まで送ってください。空いている日時を、この中から1つ確定します。
+        </p>
 
-        <label className="mt-8 block">
-          <span className="text-[11px] font-semibold tracking-[0.18em] text-white/45">お名前</span>
+        <label style={{ display: "block", marginTop: 22, fontSize: 14, fontWeight: 700 }}>
+          お名前
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={40}
             placeholder="山田 花子"
-            className="mt-2 w-full border-0 border-b border-white/20 bg-transparent px-0 py-3 text-lg outline-none placeholder:text-white/25 focus:border-abody-gold"
+            style={field}
           />
         </label>
 
-        <div className="mt-8 space-y-4">
-          {choices.map((choice, index) => (
-            <section key={RANKS[index]} className="rounded-3xl border border-white/10 bg-white/[0.04] p-4">
-              <div className="flex items-baseline justify-between">
-                <p className="font-serif text-3xl text-abody-gold">{index + 1}</p>
-                <p className="text-[11px] tracking-[0.2em] text-white/50">{RANKS[index]}</p>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <label className="block text-xs text-white/55">
-                  日付
-                  <input
-                    type="date"
-                    value={choice.date}
-                    min={minDate}
-                    onChange={(event) => update(index, { date: event.target.value })}
-                    className="mt-1 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-3 text-sm text-abody-gold-soft [color-scheme:dark]"
-                  />
-                </label>
-                <label className="block text-xs text-white/55">
-                  時間
-                  <select
-                    value={choice.time}
-                    onChange={(event) => update(index, { time: event.target.value })}
-                    className="mt-1 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-3 text-sm text-abody-gold-soft [color-scheme:dark]"
-                  >
-                    <option value="">選択</option>
-                    {TIME_OPTIONS.map((time) => (
-                      <option key={time} value={time}>
-                        {time}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </section>
-          ))}
-        </div>
+        {choices.map((choice, index) => (
+          <section
+            key={RANKS[index]}
+            style={{
+              marginTop: 16,
+              padding: 16,
+              borderRadius: 16,
+              background: "#fff",
+              border: "1px solid #e4ddd2",
+            }}
+          >
+            <p style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>{RANKS[index]}</p>
+            <label style={{ display: "block", marginTop: 14, fontSize: 14, fontWeight: 700 }}>
+              日付
+              <input
+                type="date"
+                value={choice.date}
+                min={minDate}
+                onChange={(event) => update(index, { date: event.target.value })}
+                style={field}
+              />
+            </label>
+            <label style={{ display: "block", marginTop: 12, fontSize: 14, fontWeight: 700 }}>
+              時間
+              <select value={choice.time} onChange={(event) => update(index, { time: event.target.value })} style={field}>
+                <option value="">選択してください</option>
+                {TIME_OPTIONS.map((time) => (
+                  <option key={time} value={time}>
+                    {time}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+        ))}
 
-        {error ? <p className="mt-5 text-sm text-[#f0b4a2]">{error}</p> : null}
+        {error ? <p style={{ margin: "16px 0 0", fontSize: 14, fontWeight: 700, color: "#9b2c2c" }}>{error}</p> : null}
         <button
           type="button"
           onClick={submit}
           disabled={sending}
-          className="mt-6 w-full rounded-full bg-abody-gold px-4 py-4 text-sm font-bold tracking-wide text-abody-ink disabled:opacity-60"
+          style={{
+            display: "block",
+            width: "100%",
+            marginTop: 20,
+            minHeight: 54,
+            border: 0,
+            borderRadius: 14,
+            background: sending ? "#8d8680" : "#1c1915",
+            color: "#fff",
+            fontSize: 16,
+            fontWeight: 800,
+          }}
         >
           {sending ? "送信中" : "3つの候補を送る"}
         </button>
