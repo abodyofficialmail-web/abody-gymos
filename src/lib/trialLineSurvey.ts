@@ -356,7 +356,7 @@ function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): Li
     lines.push("来月に合わせて、空きが出たタイミングでご案内します。");
     return [textMessage(lines.join("\n"))];
   }
-  lines.push("上野店の空きから、体験の日時を選べます。");
+  lines.push("希望日時を3つ送ってください。その中から1つ確定します。");
   return [
     textMessage(lines.join("\n")),
     {
@@ -369,7 +369,7 @@ function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): Li
           layout: "vertical",
           contents: [
             { type: "text", text: "上野店の体験予約", weight: "bold", size: "md", wrap: true },
-            { type: "text", text: "お名前と日時を選んで予約できます。", size: "xs", color: "#6B7280", wrap: true, margin: "md" },
+            { type: "text", text: "第1候補から第3候補まで送れます。", size: "xs", color: "#6B7280", wrap: true, margin: "md" },
             {
               type: "button",
               style: "primary",
