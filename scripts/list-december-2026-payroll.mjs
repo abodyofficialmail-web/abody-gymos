@@ -309,6 +309,108 @@ async function main() {
   };
 
   console.log(JSON.stringify(payload, null, 2));
+  const uenoStoreIds = new Set(
+    storesResult.rows.filter((store) => store.name === "上野").map((store) => store.id),
+  );
+  if (uenoStoreIds.size === 0) throw new Error("店舗「上野」が見つかりません");
+
+  const uenoRows = [];
+  for (const trainer of trainersResult.rows) {
+    const shifts = (shiftsByTrainer.get(trainer.id) ?? []).filter(
+      (shift) => shift.is_break !== true && !isCancelled(shift.status),
+    );
+    const uenoShifts = shifts.filter((shift) => uenoStoreIds.has(shift.store_id));
+    if (uenoShifts.length === 0) continue;
+
+    const hourlyRate = yen(trainer.hourly_rate);
+    const expenses = expensesByTrainer.get(trainer.id) ?? [];
+    const monthlyExpense = expenses
+      .filter((expense) => expense.type === "monthly")
+      .reduce((total, expense) => total + yen(expense.amount), 0);
+    const dailyUnit = expenses
+      .filter((expense) => expense.type === "daily")
+      .reduce((total, expense) => total + yen(expense.amount), 0);
+    const pass = yen(trainer.monthly_pass_cost);
+    const transportCost = (transportByTrainer.get(trainer.id) ?? [])
+      .filter((row) => uenoStoreIds.has(row.store_id))
+      .reduce((total, row) => total + yen(row.cost), 0);
+
+    let uenoMinutes = 0;
+    let allMinutes = 0;
+    const uenoDays = new Set();
+    const byDay = new Map();
+    for (const shift of shifts) {
+      const start = minutesOf(shift.start_local);
+      const end = minutesOf(shift.end_local);
+      const minutes = Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : 0;
+      allMinutes += minutes;
+      const day = byDay.get(shift.shift_date) ?? [];
+      day.push(shift);
+      byDay.set(shift.shift_date, day);
+      if (!uenoStoreIds.has(shift.store_id)) continue;
+      uenoMinutes += minutes;
+      uenoDays.add(shift.shift_date);
+    }
+
+    const workYen = Math.round((uenoMinutes / 60) * hourlyRate);
+    const transportYen = uenoDays.size * transportCost;
+    const dailyYen = uenoDays.size * dailyUnit;
+    const share = allMinutes > 0 ? uenoMinutes / allMinutes : 0;
+    const monthlyYen = Math.round(monthlyExpense * share);
+    const passYen = Math.round(pass * share);
+
+    let bonusYen = 0;
+    let bonusDays = 0;
+    for (const dayShifts of byDay.values()) {
+      if (!dayShifts.some((shift) => uenoStoreIds.has(shift.store_id))) continue;
+      if (dayShifts.length < 2) continue;
+      const sorted = dayShifts.slice().sort((a, b) => minutesOf(a.start_local) - minutesOf(b.start_local));
+      let gap = false;
+      for (let index = 0; index + 1 < sorted.length; index += 1) {
+        const gapMinutes = minutesOf(sorted[index + 1].start_local) - minutesOf(sorted[index].end_local);
+        if (Number.isFinite(gapMinutes) && gapMinutes >= 180) {
+          gap = true;
+          break;
+        }
+      }
+      if (!gap) continue;
+      let dayUeno = 0;
+      let dayAll = 0;
+      for (const shift of dayShifts) {
+        const start = minutesOf(shift.start_local);
+        const end = minutesOf(shift.end_local);
+        const minutes = Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : 0;
+        dayAll += minutes;
+        if (uenoStoreIds.has(shift.store_id)) dayUeno += minutes;
+      }
+      bonusYen += Math.round(hourlyRate * (dayAll > 0 ? dayUeno / dayAll : 0));
+      bonusDays += 1;
+    }
+
+    uenoRows.push({
+      name: trainer.display_name,
+      days: uenoDays.size,
+      hours: Math.round((uenoMinutes / 60) * 10) / 10,
+      allHours: Math.round((allMinutes / 60) * 10) / 10,
+      hourlyRate,
+      workYen,
+      transportYen,
+      dailyYen,
+      monthlyYen,
+      passYen,
+      bonusYen,
+      bonusDays,
+      totalYen: workYen + transportYen + dailyYen + monthlyYen + passYen + bonusYen,
+    });
+  }
+  uenoRows.sort((a, b) => b.totalYen - a.totalYen || a.name.localeCompare(b.name, "ja"));
+  const uenoTotal = uenoRows.reduce((total, row) => total + row.totalYen, 0);
+  const uenoDates = new Set();
+  for (const shift of shiftsResult.rows) {
+    if (shift.is_break === true || isCancelled(shift.status) || !uenoStoreIds.has(shift.store_id)) continue;
+    uenoDates.add(shift.shift_date);
+  }
+
   console.log("\n--- 2026年12月 人件費 ---");
   console.log(`シフトがある人: ${payload.total.withShiftsYen}円`);
   console.log(
@@ -345,6 +447,32 @@ async function main() {
     for (const person of fixedOnly) {
       console.log([person.name, person.homeStore, person.expensesMonthlyYen, person.passYen, person.totalYen].join("\t"));
     }
+  }
+
+  console.log("\n--- 上野店 2026年12月 人件費 ---");
+  console.log(`上野合計: ${uenoTotal}円`);
+  console.log(
+    `内訳 時給${uenoRows.reduce((total, row) => total + row.workYen, 0)} 交通${uenoRows.reduce((total, row) => total + row.transportYen, 0)} 日額${uenoRows.reduce((total, row) => total + row.dailyYen, 0)} 月額按分${uenoRows.reduce((total, row) => total + row.monthlyYen, 0)} 定期按分${uenoRows.reduce((total, row) => total + row.passYen, 0)} 分割${uenoRows.reduce((total, row) => total + row.bonusYen, 0)}`,
+  );
+  console.log(`上野のシフト日: ${[...uenoDates].sort().join(",")}`);
+  console.log("氏名\t上野日数\t上野時間\t全時間\t時給\t時給分\t交通\t日額\t月額按分\t定期按分\t分割\t合計");
+  for (const row of uenoRows) {
+    console.log(
+      [
+        row.name,
+        row.days,
+        row.hours,
+        row.allHours,
+        row.hourlyRate,
+        row.workYen,
+        row.transportYen,
+        row.dailyYen,
+        row.monthlyYen,
+        row.passYen,
+        row.bonusYen,
+        row.totalYen,
+      ].join("\t"),
+    );
   }
 }
 
