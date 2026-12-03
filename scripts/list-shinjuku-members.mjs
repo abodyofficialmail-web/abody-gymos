@@ -76,8 +76,8 @@ function encryptPayload(payload) {
       tag: tag.toString("base64"),
       data: data.toString("base64"),
     }),
-  ).toString("base64");
-  return packed.replace(/.{1,76}/g, "$&\n");
+  ).toString("hex");
+  return packed.replace(/.{1,64}/g, "$&\n");
 }
 
 async function fetchMembers(supabase) {
