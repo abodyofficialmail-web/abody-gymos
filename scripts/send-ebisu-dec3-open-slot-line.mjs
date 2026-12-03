@@ -37,34 +37,7 @@ Abody恵比寿店です😊
 
 ご予約をご希望の方は、お気軽にご希望のお時間をご連絡くださいませ${String.fromCodePoint(0x1faf1, 0x1f3fb, 0x200d, 0x1faf2, 0x1f3fc)}`;
 
-function tokenForChannelKey(key) {
-  if (key === "ueno") return process.env.LINE_CHANNEL_ACCESS_TOKEN_UENO ?? null;
-  if (key === "sakuragicho") return process.env.LINE_CHANNEL_ACCESS_TOKEN_SAKURAGICHO ?? null;
-  if (key === "shinjuku") return process.env.LINE_CHANNEL_ACCESS_TOKEN_SHINJUKU ?? null;
-  if (key === "fukuoka") return process.env.LINE_CHANNEL_ACCESS_TOKEN_FUKUOKA ?? null;
-  if (key === "default") return process.env.LINE_CHANNEL_ACCESS_TOKEN ?? null;
-  return null;
-}
-
-function inferChannelKey(memberCode) {
-  const code = String(memberCode ?? "").trim().toUpperCase();
-  if (code.startsWith("SAK")) return "sakuragicho";
-  if (code.startsWith("UEN")) return "ueno";
-  if (code.startsWith("SHI") || code.startsWith("SHJ")) return "shinjuku";
-  if (code.startsWith("FUK")) return "fukuoka";
-  if (code.startsWith("EBI") || code.startsWith("ON") || code.startsWith("ZAI")) return "default";
-  return null;
-}
-
-function resolveToken(member) {
-  const explicit = String(member.line_channel_key ?? "");
-  if (["default", "ueno", "sakuragicho", "shinjuku", "fukuoka"].includes(explicit)) {
-    return { channelKey: explicit, token: tokenForChannelKey(explicit) };
-  }
-  const inferred = inferChannelKey(member.member_code);
-  if (inferred) return { channelKey: inferred, token: tokenForChannelKey(inferred) };
-  return { channelKey: null, token: null };
-}
+const PRODUCTION_API = "https://abody-gymos.vercel.app";
 
 function normalizeName(value) {
   return String(value ?? "").replace(/\s/g, "");
@@ -75,17 +48,24 @@ function nameMatches(member, expected) {
   return normalizeName(member.display_name) === want || normalizeName(member.name) === want;
 }
 
-async function pushLine({ to, text, token }) {
-  const res = await fetch("https://api.line.me/v2/bot/message/push", {
+async function callSendApi({ serviceKey, dryRun, codes }) {
+  const res = await fetch(`${PRODUCTION_API}/api/admin/send-typhoon-sep21-notice-line`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
+      "content-type": "application/json",
+      "x-service-role-key": serviceKey,
     },
-    body: JSON.stringify({ to, messages: [{ type: "text", text }] }),
+    body: JSON.stringify({
+      member_codes: codes,
+      text: MESSAGE,
+      dry_run: dryRun,
+    }),
   });
-  const body = await res.text();
-  return { ok: res.ok, status: res.status, body };
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`API HTTP ${res.status} ${JSON.stringify(json).slice(0, 300)}`);
+  }
+  return json;
 }
 
 function sleep(ms) {
@@ -118,12 +98,13 @@ async function main() {
   if (error) throw error;
 
   const byCode = new Map((members ?? []).map((member) => [String(member.member_code).toUpperCase(), member]));
-  console.log(JSON.stringify({ mode: confirm ? "SEND" : "DRY-RUN", targets: TARGETS.length, messageChars: MESSAGE.length }));
+  console.log(JSON.stringify({ mode: confirm ? "SEND" : "DRY-RUN", targets: TARGETS.length, messageChars: [...MESSAGE].length }));
 
   let ready = 0;
   let sent = 0;
   let skipped = 0;
   let failed = 0;
+  const pending = [];
 
   for (const target of TARGETS) {
     const member = byCode.get(target.code);
@@ -143,25 +124,52 @@ async function main() {
       skipped += 1;
       continue;
     }
-    const { channelKey, token } = resolveToken(member);
-    if (!token) {
-      console.log(`SKIP ${target.code} ${target.name}: LINEトークンなし channel=${channelKey ?? "?"}`);
-      skipped += 1;
-      continue;
-    }
     if (await alreadySent(supabase, member.id)) {
       console.log(`SKIP ${target.code} ${target.name}: 送信済み`);
       skipped += 1;
       continue;
     }
-    if (!confirm) {
-      console.log(`READY ${target.code} ${target.name} channel=${channelKey}`);
-      ready += 1;
+    pending.push(target);
+  }
+
+  if (failed > 0 || pending.length === 0) {
+    console.log(JSON.stringify({ mode: confirm ? "SEND" : "DRY-RUN", ready, sent, skipped, failed, pending: pending.length }));
+    if (failed > 0) process.exitCode = 1;
+    return;
+  }
+
+  const pendingCodes = pending.map((target) => target.code);
+  const preview = await callSendApi({ serviceKey: key, dryRun: true, codes: pendingCodes });
+  const previewByCode = new Map((preview.results ?? []).map((row) => [String(row.member_code ?? "").toUpperCase(), row]));
+  for (const target of pending) {
+    const row = previewByCode.get(target.code);
+    if (!row?.ok) {
+      console.log(`FAIL ${target.code} ${target.name}: ${row?.error ?? "preview_missing"}`);
+      failed += 1;
       continue;
     }
-    const result = await pushLine({ to: member.line_user_id, text: MESSAGE, token });
-    if (!result.ok) {
-      console.log(`FAIL ${target.code} ${target.name} status=${result.status} ${result.body}`);
+    if (normalizeName(row.name) !== normalizeName(target.name)) {
+      console.log(`FAIL ${target.code}: APIの氏名が想定と違います (${row.name ?? ""})`);
+      failed += 1;
+      continue;
+    }
+    console.log(`READY ${target.code} ${target.name} channel=${row.channel ?? "?"}`);
+    ready += 1;
+  }
+
+  if (!confirm || failed > 0 || ready !== pending.length) {
+    console.log(JSON.stringify({ mode: "DRY-RUN", ready, sent, skipped, failed }));
+    if (failed > 0) process.exitCode = 1;
+    return;
+  }
+
+  const sentResult = await callSendApi({ serviceKey: key, dryRun: false, codes: pendingCodes });
+  const sentByCode = new Map((sentResult.results ?? []).map((row) => [String(row.member_code ?? "").toUpperCase(), row]));
+  for (const target of pending) {
+    const row = sentByCode.get(target.code);
+    const member = byCode.get(target.code);
+    if (!row?.ok) {
+      console.log(`FAIL ${target.code} ${target.name}: ${row?.error ?? "send_missing"}`);
       failed += 1;
       continue;
     }
@@ -176,13 +184,12 @@ async function main() {
       failed += 1;
       continue;
     }
-    console.log(`SENT ${target.code} ${target.name} channel=${channelKey}`);
+    console.log(`SENT ${target.code} ${target.name} channel=${row.channel ?? "?"}`);
     sent += 1;
-    await sleep(300);
   }
 
-  console.log(JSON.stringify({ mode: confirm ? "SEND" : "DRY-RUN", ready, sent, skipped, failed }));
-  if (failed > 0) process.exitCode = 1;
+  console.log(JSON.stringify({ mode: "SEND", ready, sent, skipped, failed }));
+  if (failed > 0 || sent !== pending.length) process.exitCode = 1;
 }
 
 main().catch((error) => {
