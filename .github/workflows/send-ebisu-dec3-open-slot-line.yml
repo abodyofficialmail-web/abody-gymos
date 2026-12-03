@@ -38,7 +38,7 @@ jobs:
           LINE_CHANNEL_ACCESS_TOKEN_SAKURAGICHO: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_SAKURAGICHO }}
           LINE_CHANNEL_ACCESS_TOKEN_FUKUOKA: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_FUKUOKA }}
           CONFIRM: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm == 'send' && 'yes' || '' }}
-          SEND_ON_PUSH: "yes"
+          SEND_ON_PUSH: ""
         run: |
           set -euo pipefail
           export NEXT_PUBLIC_SUPABASE_URL="$(printf '%s' "$NEXT_PUBLIC_SUPABASE_URL" | tr -d '\r\n')"
