@@ -1,0 +1,50 @@
+name: Send Ebisu Dec 3 open slot LINE
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "send のときだけ送信する。それ以外は宛先確認のみ"
+        required: true
+        default: dry-run
+        type: choice
+        options:
+          - dry-run
+          - send
+  push:
+    branches:
+      - cursor/ebisu-nov-low-usage-84c2
+    paths:
+      - scripts/send-ebisu-dec3-open-slot-line.mjs
+      - .github/workflows/send-ebisu-dec3-open-slot-line.yml
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_CHANNEL_ACCESS_TOKEN_UENO: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_UENO }}
+          LINE_CHANNEL_ACCESS_TOKEN_SHINJUKU: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_SHINJUKU }}
+          LINE_CHANNEL_ACCESS_TOKEN_SAKURAGICHO: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_SAKURAGICHO }}
+          LINE_CHANNEL_ACCESS_TOKEN_FUKUOKA: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_FUKUOKA }}
+          CONFIRM: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm == 'send' && 'yes' || '' }}
+        run: |
+          set -euo pipefail
+          export NEXT_PUBLIC_SUPABASE_URL="$(printf '%s' "$NEXT_PUBLIC_SUPABASE_URL" | tr -d '\r\n')"
+          export SUPABASE_SERVICE_ROLE_KEY="$(printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | tr -d '\r\n')"
+          export LINE_CHANNEL_ACCESS_TOKEN="$(printf '%s' "$LINE_CHANNEL_ACCESS_TOKEN" | tr -d '\r\n')"
+          if [ "${CONFIRM}" = "yes" ]; then
+            node scripts/send-ebisu-dec3-open-slot-line.mjs --confirm
+          else
+            node scripts/send-ebisu-dec3-open-slot-line.mjs
+          fi
