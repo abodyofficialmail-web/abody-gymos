@@ -8,7 +8,6 @@ import { fetchAllChecked } from "./lib/supabaseFetchAll.mjs";
 const STORE_NAME = "上野";
 const JOIN_FROM = "2025-12-01";
 const JOIN_UNTIL = "2026-06-30";
-const TEST_CODES = new Set(["EBI020", "UEN055"]);
 
 const PLAN_LABEL = {
   unlimited_30: "30分受け放題",
@@ -51,8 +50,6 @@ function membershipStatus(member) {
 }
 
 function isTestMember(member) {
-  const code = String(member.member_code ?? "").trim().toUpperCase();
-  if (TEST_CODES.has(code)) return true;
   const name = `${member.name ?? ""}${member.display_name ?? ""}`.replace(/\s/g, "");
   return /テスト/.test(name);
 }
@@ -157,6 +154,7 @@ async function main() {
       memberCode: String(member.member_code ?? "").trim().toUpperCase(),
       name: String(member.display_name || member.name || "").trim() || "—",
       joinedOn: join.ymd,
+      registeredOn: tokyoYmd(member.created_at) || "—",
       joinDateSource: join.source === "joined_at" ? "入会日" : "会員登録日",
       status: STATUS_LABEL[status] ?? status,
       plan: planLabel(member),
@@ -216,13 +214,14 @@ async function main() {
   console.log(
     `同期間の上野で除外: 退会 ${excluded.withdrawn}名 / テスト ${excluded.test}名 / 入会日なし ${excluded.missingJoinDate}名`,
   );
-  console.log("会員番号\t氏名\t入会日\t日付の根拠\t状態\tプラン\t入会担当\t休会期間");
+  console.log("会員番号\t氏名\t入会日\t会員登録日\t日付の根拠\t状態\tプラン\t入会担当\t休会期間");
   for (const row of listed) {
     console.log(
       [
         row.memberCode,
         row.name,
         row.joinedOn,
+        row.registeredOn,
         row.joinDateSource,
         row.status,
         row.plan,
