@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { groupTrialBookingRows, type TrialBookingRow } from "./trialBookingInbox.ts";
+
+const stores = new Map([["store-ueno", "上野"]]);
+
+function row(partial: Partial<TrialBookingRow> & Pick<TrialBookingRow, "id" | "start_at" | "notes">): TrialBookingRow {
+  return {
+    guest_name: "テスト・第1希望",
+    end_at: partial.start_at,
+    status: "confirmed",
+    blocks_capacity: false,
+    created_at: "2026-12-04T09:00:00.000Z",
+    store_id: "store-ueno",
+    ...partial,
+  };
+}
+
+describe("groupTrialBookingRows", () => {
+  it("groups three preferences for one LINE user", () => {
+    const cards = groupTrialBookingRows(
+      [
+        row({
+          id: "a",
+          guest_name: "テスト・第1希望",
+          start_at: "2026-12-10T01:00:00.000Z",
+          notes: "created_from=trial_line_ueno|line=U1|rank=1|kind=both|phone=09012345678|choices=a",
+        }),
+        row({
+          id: "b",
+          guest_name: "テスト・第2希望",
+          start_at: "2026-12-11T05:00:00.000Z",
+          created_at: "2026-12-04T09:00:01.000Z",
+          notes: "created_from=trial_line_ueno|line=U1|rank=2|kind=both|phone=09012345678|choices=a",
+        }),
+        row({
+          id: "c",
+          guest_name: "テスト・第3希望",
+          start_at: "2026-12-12T09:00:00.000Z",
+          notes: "created_from=trial_line_ueno|line=U1|rank=3|kind=both|phone=09012345678|choices=a",
+        }),
+      ],
+      stores
+    );
+    assert.equal(cards.length, 1);
+    assert.equal(cards[0]?.name, "テスト");
+    assert.equal(cards[0]?.phone, "09012345678");
+    assert.equal(cards[0]?.kind, "トレーニングとストレッチ");
+    assert.equal(cards[0]?.storeName, "上野");
+    assert.equal(cards[0]?.held, false);
+    assert.deepEqual(
+      cards[0]?.choices.map((choice) => choice.rank),
+      [1, 2, 3]
+    );
+    assert.equal(cards[0]?.choices[0]?.label, "12/10（木） 10:00");
+  });
+
+  it("marks a preference as held when the slot is blocked", () => {
+    const cards = groupTrialBookingRows(
+      [
+        row({
+          id: "a",
+          start_at: "2026-12-10T01:00:00.000Z",
+          blocks_capacity: true,
+          notes: "created_from=trial_line_ueno|line=U2|rank=1|kind=training|phone=|choices=a",
+        }),
+      ],
+      stores
+    );
+    assert.equal(cards[0]?.held, true);
+    assert.equal(cards[0]?.kind, "トレーニング");
+    assert.equal(cards[0]?.phone, "");
+  });
+});

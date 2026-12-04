@@ -5,6 +5,7 @@ const DASH_NAV = [
   { href: "/admin/dashboard/trainers", label: "トレーナー" },
   { href: "/admin/dashboard/shifts", label: "シフト" },
   { href: "/admin/dashboard/reservations", label: "予約" },
+  { href: "/admin/dashboard/trial-bookings", label: "体験予約" },
   { href: "/admin/dashboard/members", label: "会員" },
   { href: "/admin/dashboard/payment-links", label: "決済" },
   { href: "/admin/dashboard/session-surveys", label: "セッション評価" },
