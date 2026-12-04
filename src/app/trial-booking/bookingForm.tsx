@@ -8,7 +8,7 @@ const RANKS = ["第1希望", "第2希望", "第3希望"] as const;
 const KINDS = [
   { value: "training", label: "トレーニング" },
   { value: "stretch", label: "ストレッチ" },
-  { value: "either", label: "どちらでも良い" },
+  { value: "both", label: "トレーニングとストレッチ" },
 ] as const;
 
 type Kind = (typeof KINDS)[number]["value"];
@@ -64,26 +64,25 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
     setChoices((current) => current.map((choice, i) => (i === index ? { ...choice, ...patch } : choice)));
   }
 
-  function goInfo() {
-    setError("");
+  function scheduleError() {
     if (choices.some((choice) => !choice.date || !choice.time)) {
-      setError("第1希望から第3希望まで、日付と時間を選んでください。");
-      return;
+      return "第1希望から第3希望まで、日付と時間を選んでください。";
     }
     const keys = choices.map((choice) => `${choice.date} ${choice.time}`);
-    if (new Set(keys).size !== keys.length) {
-      setError("同じ日時は1つにしてください。");
-      return;
-    }
+    if (new Set(keys).size !== keys.length) return "同じ日時は1つにしてください。";
     const now = DateTime.now().setZone(TZ);
     const past = choices.some((choice) => {
       const dt = DateTime.fromFormat(`${choice.date} ${choice.time}`, "yyyy-MM-dd HH:mm", { zone: TZ });
       return !dt.isValid || dt < now;
     });
-    if (past) {
-      setError("過ぎた日時は選べません。");
-      return;
-    }
+    if (past) return "過ぎた日時は選べません。";
+    return "";
+  }
+
+  function goInfo() {
+    const issue = scheduleError();
+    setError(issue);
+    if (issue) return;
     setStep(2);
   }
 
@@ -138,7 +137,7 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
           <section className="tb-body">
             <p className="tb-step">STEP 1 / 3</p>
             <h1>ご希望の日時を3つお選びください</h1>
-            <p className="tb-lead">体験は「トレーニング」または「ストレッチ」からお選びいただけます。</p>
+            <p className="tb-lead">体験内容を選び、第1希望から第3希望まで日時を入れてください。3つとも必須です。</p>
             <div className="tb-kind">
               <span>体験内容（希望）</span>
               {KINDS.map((item) => (
@@ -153,7 +152,7 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
                 <p>{RANKS[index]}</p>
                 <label>
                   <CalendarIcon />
-                  <select value={choice.date} onChange={(event) => update(index, { date: event.target.value })}>
+                  <select required value={choice.date} onChange={(event) => update(index, { date: event.target.value })}>
                     <option value="">日付を選択</option>
                     {dates.map((date) => (
                       <option key={date.value} value={date.value}>
@@ -164,7 +163,7 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
                 </label>
                 <label>
                   <ClockIcon />
-                  <select value={choice.time} onChange={(event) => update(index, { time: event.target.value })}>
+                  <select required value={choice.time} onChange={(event) => update(index, { time: event.target.value })}>
                     <option value="">時間を選択</option>
                     {TIME_OPTIONS.map((time) => (
                       <option key={time} value={time}>
@@ -176,8 +175,8 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
               </div>
             ))}
             <Features />
-            {error ? <p className="tb-error">{error}</p> : null}
-            <button type="button" className="tb-next" onClick={goInfo}>
+            {choices.every((choice) => choice.date && choice.time) && scheduleError() ? <p className="tb-error">{scheduleError()}</p> : null}
+            <button type="button" className="tb-next" onClick={goInfo} disabled={Boolean(scheduleError())}>
               次へ（お客様情報の入力）
               <ArrowIcon />
             </button>
@@ -340,7 +339,7 @@ const css = `
 .tb-lead { margin: 8px 0 0; color: #6d625c; font-size: 13px; line-height: 1.7; }
 .tb-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; padding: 8px; border: 1px solid #f0e4df; border-radius: 12px; background: #fff; }
 .tb-kind > span { flex: 0 0 100%; color: #6d625c; font-size: 11px; font-weight: 700; line-height: 1.35; }
-.tb-kind label { display: flex; flex: 1; align-items: center; justify-content: center; gap: 4px; min-height: 36px; border: 1px solid transparent; border-radius: 999px; color: #4d433e; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tb-kind label { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 4px; min-height: 36px; padding: 0 8px; border: 1px solid transparent; border-radius: 999px; color: #4d433e; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tb-kind label.is-on { border-color: #9d2433; color: #9d2433; }
 .tb-kind input { width: 14px; height: 14px; margin: 0; accent-color: #9d2433; }
 .tb-choice { display: flex; align-items: center; gap: 6px; margin-top: 10px; }

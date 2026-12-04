@@ -32,8 +32,8 @@ export async function POST(request: Request) {
 
   const name = String(body?.name ?? "").trim().slice(0, 40);
   const phone = String(body?.phone ?? "").trim().replace(/[^\d]/g, "").slice(0, 13);
-  const kind = body?.kind === "stretch" || body?.kind === "either" ? body.kind : body?.kind === "training" ? "training" : "";
-  const kindText = kind === "stretch" ? "ストレッチ" : kind === "either" ? "どちらでも良い" : kind === "training" ? "トレーニング" : "";
+  const kind = body?.kind === "stretch" || body?.kind === "both" || body?.kind === "either" ? body.kind : body?.kind === "training" ? "training" : "";
+  const kindText = kind === "stretch" ? "ストレッチ" : kind === "both" || kind === "either" ? "トレーニングとストレッチ" : kind === "training" ? "トレーニング" : "";
   const parsed = (Array.isArray(body?.choices) ? body.choices : []).slice(0, 3).map(parseChoice);
   if (!name || !kindText || parsed.length !== 3 || parsed.some((choice) => !choice)) {
     return Response.json({ error: "お名前、体験内容、第1希望から第3希望までの日時を確認してください。" }, { status: 400 });
