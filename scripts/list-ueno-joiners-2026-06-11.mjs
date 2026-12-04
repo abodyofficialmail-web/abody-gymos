@@ -5,7 +5,7 @@
  */
 import { createCipheriv, publicEncrypt, randomBytes, constants } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { fetchAllChecked } from "./lib/supabaseFetchAll.mjs";
+import { fetchAll, fetchAllChecked } from "./lib/supabaseFetchAll.mjs";
 
 const STORE_NAME = "上野";
 const RANGE_FROM = "2026-06-01";
@@ -128,25 +128,23 @@ async function fetchMembers(supabase) {
 
 async function fetchEarliestFollows(supabase) {
   try {
-    const result = await fetchAllChecked(
+    const rows = await fetchAll(
       supabase,
       "line_follow_events",
       "line_user_id, followed_at, event_type",
       (q) => q.eq("event_type", "follow"),
-      "line_follow_events.follow",
     );
     const earliest = new Map();
-    for (const row of result.rows) {
+    for (const row of rows) {
       const userId = String(row.line_user_id ?? "").trim();
       const ymd = tokyoYmd(row.followed_at);
       if (!userId || !ymd) continue;
       const prev = earliest.get(userId);
       if (!prev || ymd < prev) earliest.set(userId, ymd);
     }
-    return { map: earliest, count: result.count, fetched: result.fetched, available: true };
+    return { map: earliest, count: rows.length, fetched: rows.length, available: true };
   } catch (error) {
-    const message = String(error?.message ?? error);
-    if (!/does not exist|schema cache|Could not find|column|relation/i.test(message)) throw error;
+    console.error(`line_follow_events は使わず続行: ${String(error?.message ?? error)}`);
     return { map: new Map(), count: 0, fetched: 0, available: false };
   }
 }
