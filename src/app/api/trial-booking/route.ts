@@ -62,9 +62,23 @@ export async function POST(request: Request) {
   const { data: store, error: storeErr } = await supabase.from("stores").select("id, name").eq("name", "上野").maybeSingle();
   if (storeErr || !store) return Response.json({ error: "上野店を読み込めませんでした。" }, { status: 500 });
 
-  const prior = await supabase.from("reservations").select("id").ilike("notes", `%line=${userId}%`).eq("status", "requested");
-  if (prior.error) return Response.json({ error: "候補の確認に失敗しました。" }, { status: 500 });
-  const priorIds = (prior.data ?? []).map((row) => String(row.id));
+  // reservation_status に requested は無い。枠を押さえない confirmed で候補を残す。
+  const prior = await supabase
+    .from("reservations")
+    .select("id, notes, blocks_capacity")
+    .ilike("notes", `*line=${userId}*`)
+    .eq("blocks_capacity", false)
+    .neq("status", "cancelled");
+  if (prior.error) {
+    console.error("trial-booking prior", prior.error.code, prior.error.message);
+    return Response.json({ error: "候補の確認に失敗しました。" }, { status: 500 });
+  }
+  const priorIds = (prior.data ?? [])
+    .filter((row) => {
+      const notes = String(row.notes ?? "");
+      return notes.includes("created_from=trial_line_ueno") && notes.includes(`line=${userId}|`) && row.blocks_capacity === false;
+    })
+    .map((row) => String(row.id));
   if (priorIds.length > 0) {
     const removed = await supabase.from("reservations").delete().in("id", priorIds);
     if (removed.error) return Response.json({ error: "前の候補を更新できませんでした。" }, { status: 500 });
@@ -83,12 +97,13 @@ export async function POST(request: Request) {
         start_at: choice.start.toUTC().toISO()!,
         end_at: choice.end.toUTC().toISO()!,
         session_type: "store",
-        status: "requested",
+        status: "confirmed",
         notes: `created_from=trial_line_ueno|line=${userId}|rank=${index + 1}|kind=${kind}|phone=${phone}|choices=${choiceStamp}`,
       })
       .select("id")
       .single();
     if (inserted.error || !inserted.data) {
+      console.error("trial-booking insert", inserted.error?.code, inserted.error?.message);
       if (created.length > 0) await supabase.from("reservations").delete().in("id", created);
       return Response.json({ error: "候補の保存に失敗しました。" }, { status: 500 });
     }
@@ -102,13 +117,14 @@ export async function POST(request: Request) {
         source: "member_page",
         actor_type: "member",
         actor_label: `体験候補 ${name}`,
-        after_status: "requested",
+        after_status: "confirmed",
         after_start_at: choice.start.toUTC().toISO(),
         after_end_at: choice.end.toUTC().toISO(),
         after_store_id: store.id,
         user_agent: requestUserAgent(request),
       });
-    } catch {
+    } catch (error) {
+      console.error("trial-booking log", error instanceof Error ? error.message : error);
       await supabase.from("reservations").delete().in("id", created);
       return Response.json({ error: "候補の記録に失敗しました。もう一度押してください。" }, { status: 500 });
     }
