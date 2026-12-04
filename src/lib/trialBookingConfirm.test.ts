@@ -26,17 +26,15 @@ describe("trial booking confirm", () => {
     const slot = trialSlotLabel("2026-12-05T02:30:00.000Z", "2026-12-05T03:00:00.000Z");
     assert.equal(slot, "12月5日（土） 11:30〜12:00");
     const customer = trialConfirmCustomerLine({
-      storeName: "上野",
       name: "テスト",
-      kind: "トレーニングとストレッチ",
       startAt: "2026-12-05T02:30:00.000Z",
       endAt: "2026-12-05T03:00:00.000Z",
-      trainerName: "山田",
     });
-    assert.match(customer, /【ご予約確定】/);
-    assert.match(customer, /店舗：上野店/);
-    assert.match(customer, /担当：山田/);
-    assert.match(customer, /台東4丁目31-5/);
+    assert.match(customer, /^テスト様/);
+    assert.match(customer, /Abodyのひろむです/);
+    assert.match(customer, /日時：12月5日　（土）11:30〜12:00/);
+    assert.match(customer, /美容室【EIGHT】/);
+    assert.match(customer, /東京メトロ日比谷線上野駅徒歩7分$/);
     const group = trialConfirmTrainerGroupLine({
       storeName: "上野",
       name: "テスト",

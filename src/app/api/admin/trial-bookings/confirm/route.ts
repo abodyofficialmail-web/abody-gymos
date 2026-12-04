@@ -144,12 +144,9 @@ export async function POST(request: Request) {
   }
 
   const customerText = trialConfirmCustomerLine({
-    storeName,
     name,
-    kind,
     startAt: row.start_at,
     endAt: row.end_at,
-    trainerName,
   });
   const groupText = trialConfirmTrainerGroupLine({
     storeName,

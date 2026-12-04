@@ -1,5 +1,4 @@
 import { DateTime } from "luxon";
-import { storeVisitAddressText } from "@/lib/storeAddresses";
 
 const TZ = "Asia/Tokyo";
 
@@ -40,24 +39,46 @@ export function trialSlotLabel(startAt: string, endAt: string): string {
 }
 
 export function trialConfirmCustomerLine(input: {
-  storeName: string;
   name: string;
-  kind: string;
   startAt: string;
   endAt: string;
-  trainerName: string;
 }): string {
-  const address = storeVisitAddressText(input.storeName);
-  const lines = [
-    "【ご予約確定】",
-    `店舗：${trialStoreLabel(input.storeName)}`,
-    `日時：${trialSlotLabel(input.startAt, input.endAt)}`,
-    `体験内容：${input.kind}`,
-    `担当：${input.trainerName}`,
-  ];
-  if (address) lines.push("", "📍住所", address);
-  lines.push("", "当日は動きやすい服装でお越しください。", "当日の体験楽しみにお待ちしております。");
-  return lines.join("\n");
+  const name = input.name.trim() || "お客";
+  const when = trialCustomerWhen(input.startAt, input.endAt);
+  return `${name}様
+この度は初回体験トレーニングのご予約ありがとうございます。
+
+Abodyのひろむです☺️
+
+詳細を送らせていただきますのでご確認をお願いいたします。
+
+初回無料体験トレーニング
+日時：${when}
+
+---------上野店パーソナルorスタジオご来店のお客様———-------
+
+当日は動きやすい服装でタオルを持ってお越しください！
+更衣室がございますのでこちらにきて着替えていただいても大丈夫です😊
+
+お履き物は必要ございません！お飲み物はこちらでご用意しております！
+
+当日のトレーニング楽しみにお待ちしております！
+
+住所
+〒110-0016 東京都台東区台東４丁目３１−５オリオンビル4F
+
+1階に美容室【EIGHT】が入ってるビル4階です。
+左手の通路奥のエレベーターから4階までお上がりください。
+
+JR御徒町駅徒歩3分
+東京メトロ日比谷線上野駅徒歩7分`;
+}
+
+function trialCustomerWhen(startAt: string, endAt: string): string {
+  const start = DateTime.fromISO(startAt, { setZone: true }).setZone(TZ);
+  const end = DateTime.fromISO(endAt, { setZone: true }).setZone(TZ);
+  if (!start.isValid || !end.isValid) return startAt;
+  return `${start.setLocale("ja").toFormat("M月d日")}　（${start.setLocale("ja").toFormat("ccc")}）${start.toFormat("HH:mm")}〜${end.toFormat("HH:mm")}`;
 }
 
 export function trialConfirmTrainerGroupLine(input: {
