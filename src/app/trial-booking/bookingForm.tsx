@@ -1,11 +1,17 @@
 "use client";
 
 import { DateTime } from "luxon";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState } from "react";
 
 const TZ = "Asia/Tokyo";
-const RANKS = ["第1候補", "第2候補", "第3候補"] as const;
+const RANKS = ["第1希望", "第2希望", "第3希望"] as const;
+const KINDS = [
+  { value: "training", label: "トレーニング" },
+  { value: "stretch", label: "ストレッチ" },
+  { value: "either", label: "どちらでも良い" },
+] as const;
 
+type Kind = (typeof KINDS)[number]["value"];
 type Choice = { date: string; time: string };
 
 function times() {
@@ -18,10 +24,6 @@ function times() {
 }
 
 const TIME_OPTIONS = times();
-
-function todayYmd() {
-  return DateTime.now().setZone(TZ).toISODate() ?? "";
-}
 
 function emptyChoices(): Choice[] {
   return [
@@ -37,54 +39,35 @@ function formatChoice(choice: Choice) {
   return dt.setLocale("ja").toFormat("M/d（ccc） HH:mm");
 }
 
-const page: CSSProperties = {
-  minHeight: "100vh",
-  background: "#f4f1ea",
-  color: "#1c1915",
-};
-
-const wrap: CSSProperties = {
-  maxWidth: 480,
-  margin: "0 auto",
-  padding: "24px 16px 40px",
-};
-
-const field: CSSProperties = {
-  display: "block",
-  width: "100%",
-  boxSizing: "border-box",
-  minHeight: 52,
-  marginTop: 6,
-  padding: "0 14px",
-  border: "1px solid #d7d0c4",
-  borderRadius: 12,
-  background: "#fff",
-  color: "#1c1915",
-  fontSize: 16,
-  lineHeight: "52px",
-  colorScheme: "light",
-};
+function kindLabel(kind: Kind) {
+  return KINDS.find((item) => item.value === kind)?.label ?? "";
+}
 
 export function BookingForm(props: { userId: string; encoded: string; sig: string }) {
-  const [name, setName] = useState("");
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [kind, setKind] = useState<Kind>("training");
   const [choices, setChoices] = useState<Choice[]>(emptyChoices);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<string[]>([]);
-  const minDate = useMemo(() => todayYmd(), []);
+  const dates = useMemo(() => {
+    const start = DateTime.now().setZone(TZ).startOf("day");
+    return Array.from({ length: 21 }, (_, index) => {
+      const day = start.plus({ days: index });
+      return { value: day.toISODate() ?? "", label: day.setLocale("ja").toFormat("M/d（ccc）") };
+    }).filter((item) => item.value);
+  }, []);
 
   function update(index: number, patch: Partial<Choice>) {
     setChoices((current) => current.map((choice, i) => (i === index ? { ...choice, ...patch } : choice)));
   }
 
-  async function submit() {
+  function goInfo() {
     setError("");
-    if (!name.trim()) {
-      setError("お名前を入力してください。");
-      return;
-    }
     if (choices.some((choice) => !choice.date || !choice.time)) {
-      setError("第1候補から第3候補まで、日付と時間を選んでください。");
+      setError("第1希望から第3希望まで、日付と時間を選んでください。");
       return;
     }
     const keys = choices.map((choice) => `${choice.date} ${choice.time}`);
@@ -101,6 +84,21 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
       setError("過ぎた日時は選べません。");
       return;
     }
+    setStep(2);
+  }
+
+  async function submit() {
+    setError("");
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError("お名前を入力してください。");
+      return;
+    }
+    const phoneDigits = phone.replace(/[^\d]/g, "");
+    if (phone.trim() && (phoneDigits.length < 10 || phoneDigits.length > 13)) {
+      setError("電話番号を確認してください。");
+      return;
+    }
     setSending(true);
     try {
       const res = await fetch("/api/trial-booking", {
@@ -110,7 +108,9 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
           u: props.userId,
           s: props.encoded,
           sig: props.sig,
-          name,
+          name: trimmed,
+          phone: phone.trim(),
+          kind,
           choices,
         }),
       });
@@ -121,124 +121,245 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
         return;
       }
       setDone(body?.choices ?? choices.map(formatChoice));
+      setStep(3);
     } catch {
       setError("送信できませんでした。もう一度押してください。");
       setSending(false);
     }
   }
 
-  if (done.length > 0) {
-    return (
-      <main style={page}>
-        <div style={wrap}>
-          <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "#8a6430" }}>上野店</p>
-          <h1 style={{ margin: "10px 0 0", fontSize: 26, lineHeight: 1.4, fontWeight: 800 }}>候補を受け付けました</h1>
-          <p style={{ margin: "10px 0 0", fontSize: 15, lineHeight: 1.7, color: "#4a453d" }}>
-            この3つの中から、1つ確定してご連絡します。
-          </p>
-          <ol style={{ listStyle: "none", margin: "20px 0 0", padding: 0 }}>
-            {done.map((label, index) => (
-              <li
-                key={label}
-                style={{
-                  marginTop: 10,
-                  padding: "14px 16px",
-                  borderRadius: 14,
-                  background: "#fff",
-                  border: "1px solid #e4ddd2",
-                }}
-              >
-                <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#8a6430" }}>{RANKS[index]}</span>
-                <span style={{ display: "block", marginTop: 4, fontSize: 18, fontWeight: 700 }}>{label}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </main>
-    );
-  }
-
   return (
-    <main style={page}>
-      <div style={wrap}>
-        <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "#8a6430" }}>上野店の体験</p>
-        <h1 style={{ margin: "10px 0 0", fontSize: 24, lineHeight: 1.45, fontWeight: 800 }}>
-          希望の日時を
-          <br />
-          3つ教えてください
-        </h1>
-        <p style={{ margin: "10px 0 0", fontSize: 15, lineHeight: 1.7, color: "#4a453d" }}>
-          第1候補から第3候補まで送ってください。空いている日時を、この中から1つ確定します。
-        </p>
-
-        <label style={{ display: "block", marginTop: 22, fontSize: 14, fontWeight: 700 }}>
-          お名前
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={40}
-            placeholder="山田 花子"
-            style={field}
-          />
-        </label>
-
-        {choices.map((choice, index) => (
-          <section
-            key={RANKS[index]}
-            style={{
-              marginTop: 16,
-              padding: 16,
-              borderRadius: 16,
-              background: "#fff",
-              border: "1px solid #e4ddd2",
-            }}
-          >
-            <p style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>{RANKS[index]}</p>
-            <label style={{ display: "block", marginTop: 14, fontSize: 14, fontWeight: 700 }}>
-              日付
-              <input
-                type="date"
-                value={choice.date}
-                min={minDate}
-                onChange={(event) => update(index, { date: event.target.value })}
-                style={field}
-              />
-            </label>
-            <label style={{ display: "block", marginTop: 12, fontSize: 14, fontWeight: 700 }}>
-              時間
-              <select value={choice.time} onChange={(event) => update(index, { time: event.target.value })} style={field}>
-                <option value="">選択してください</option>
-                {TIME_OPTIONS.map((time) => (
-                  <option key={time} value={time}>
-                    {time}
-                  </option>
-                ))}
-              </select>
-            </label>
+    <main className="tb">
+      <style>{css}</style>
+      <div className="tb-sheet">
+        <img className="tb-hero" src="/trial-booking/ueno-hero.jpg" alt="Abody 上野店の体験予約フォーム" />
+        <Steps current={step} />
+        {step === 1 ? (
+          <section className="tb-body">
+            <p className="tb-step">STEP 1 / 3</p>
+            <h1>ご希望の日時を3つお選びください</h1>
+            <p className="tb-lead">体験は「トレーニング」または「ストレッチ」からお選びいただけます。</p>
+            <div className="tb-kind">
+              <span>体験内容（希望）</span>
+              {KINDS.map((item) => (
+                <label key={item.value} className={kind === item.value ? "is-on" : ""}>
+                  <input type="radio" name="kind" checked={kind === item.value} onChange={() => setKind(item.value)} />
+                  {item.label}
+                </label>
+              ))}
+            </div>
+            {choices.map((choice, index) => (
+              <div className="tb-choice" key={RANKS[index]}>
+                <p>{RANKS[index]}</p>
+                <label>
+                  <CalendarIcon />
+                  <select value={choice.date} onChange={(event) => update(index, { date: event.target.value })}>
+                    <option value="">日付を選択</option>
+                    {dates.map((date) => (
+                      <option key={date.value} value={date.value}>
+                        {date.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <ClockIcon />
+                  <select value={choice.time} onChange={(event) => update(index, { time: event.target.value })}>
+                    <option value="">時間を選択</option>
+                    {TIME_OPTIONS.map((time) => (
+                      <option key={time} value={time}>
+                        {time}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ))}
+            <Features />
+            {error ? <p className="tb-error">{error}</p> : null}
+            <button type="button" className="tb-next" onClick={goInfo}>
+              次へ（お客様情報の入力）
+              <ArrowIcon />
+            </button>
+            <p className="tb-note">
+              ※ 送信後、スタッフよりLINEにて
+              <br />
+              予約確定のご連絡をいたします。
+            </p>
           </section>
-        ))}
-
-        {error ? <p style={{ margin: "16px 0 0", fontSize: 14, fontWeight: 700, color: "#9b2c2c" }}>{error}</p> : null}
-        <button
-          type="button"
-          onClick={submit}
-          disabled={sending}
-          style={{
-            display: "block",
-            width: "100%",
-            marginTop: 20,
-            minHeight: 54,
-            border: 0,
-            borderRadius: 14,
-            background: sending ? "#8d8680" : "#1c1915",
-            color: "#fff",
-            fontSize: 16,
-            fontWeight: 800,
-          }}
-        >
-          {sending ? "送信中" : "3つの候補を送る"}
-        </button>
+        ) : null}
+        {step === 2 ? (
+          <section className="tb-body">
+            <p className="tb-step">STEP 2 / 3</p>
+            <h1>お客様情報を入力してください</h1>
+            <p className="tb-lead">体験内容は{kindLabel(kind)}です。第1希望は{formatChoice(choices[0])}です。</p>
+            <label className="tb-text">
+              お名前
+              <input value={name} onChange={(event) => setName(event.target.value)} maxLength={40} placeholder="山田 花子" />
+            </label>
+            <label className="tb-text">
+              電話番号
+              <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" maxLength={20} placeholder="09012345678" />
+            </label>
+            {error ? <p className="tb-error">{error}</p> : null}
+            <button type="button" className="tb-next" onClick={submit} disabled={sending}>
+              {sending ? "送信中" : "この内容で送る"}
+              <ArrowIcon />
+            </button>
+            <button type="button" className="tb-back" onClick={() => { setError(""); setStep(1); }} disabled={sending}>
+              日時の選択に戻る
+            </button>
+          </section>
+        ) : null}
+        {step === 3 ? (
+          <section className="tb-body">
+            <p className="tb-step">STEP 3 / 3</p>
+            <h1>送信完了</h1>
+            <p className="tb-lead">ご希望を受け付けました。スタッフよりLINEにて、予約確定のご連絡をいたします。</p>
+            <ul className="tb-done">
+              <li>
+                <span>体験内容</span>
+                {kindLabel(kind)}
+              </li>
+              {done.map((label, index) => (
+                <li key={label}>
+                  <span>{RANKS[index]}</span>
+                  {label.replace(/^第[123]希望\s*/, "")}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </div>
     </main>
   );
 }
+
+function Steps(props: { current: 1 | 2 | 3 }) {
+  const items = ["日時の選択", "お客様情報", "送信完了"];
+  return (
+    <ol className="tb-steps">
+      {items.map((label, index) => (
+        <li key={label} className={index + 1 === props.current ? "is-on" : index + 1 < props.current ? "is-done" : ""}>
+          <span>{index + 1}</span>
+          {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Features() {
+  return (
+    <ul className="tb-features">
+      <li><DoorIcon />完全個室</li>
+      <li><PersonIcon />毎回<br />マンツーマン</li>
+      <li><DumbbellIcon />トレーニング<br />対応</li>
+      <li><StretchIcon />ストレッチ<br />対応</li>
+      <li><ShieldIcon />初心者でも<br />安心</li>
+      <li><CalendarIcon />当日キャンセル<br />料なし</li>
+    </ul>
+  );
+}
+
+function ArrowIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 12h12M13 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+function CalendarIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="4" y="5" width="16" height="15" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M8 3v4M16 3v4M4 10h16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M12 8v5l3 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+function DoorIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 20V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M14 12h.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+function PersonIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M6 19c1.2-3 3.2-4.5 6-4.5S16.8 16 18 19" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+function DumbbellIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 9v6M18 9v6M4 10v4M20 10v4M8 12h8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+function StretchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="8" cy="6" r="2" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M8 8l2 5-3 6M10 13l5 1 2 6M15 14l3-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+function ShieldIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3l7 3v6c0 4.2-2.8 7.2-7 9-4.2-1.8-7-4.8-7-9V6l7-3z" fill="none" stroke="currentColor" strokeWidth="1.7" />
+    </svg>
+  );
+}
+
+const css = `
+.tb { min-height: 100vh; background: #fff; color: #2a211c; }
+.tb-sheet { max-width: 430px; margin: 0 auto; }
+.tb-hero { display: block; width: 100%; height: auto; }
+.tb-steps { display: flex; align-items: flex-start; justify-content: space-between; margin: 0; padding: 8px 28px 0; list-style: none; }
+.tb-steps li { position: relative; flex: 1; text-align: center; font-size: 11px; font-weight: 700; color: #b7aea8; line-height: 1.35; }
+.tb-steps li span { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0 auto 6px; border-radius: 50%; background: #efe7e3; color: #9a8d86; font-size: 13px; }
+.tb-steps li.is-on { color: #9d2433; }
+.tb-steps li.is-on span, .tb-steps li.is-done span { background: #9d2433; color: #fff; }
+.tb-steps li:not(:last-child)::after { content: ""; position: absolute; top: 14px; left: calc(50% + 20px); width: calc(100% - 40px); height: 2px; background: #eadfd9; }
+.tb-body { padding: 18px 16px 36px; }
+.tb-step { margin: 0; color: #9d2433; font-size: 13px; font-weight: 800; font-style: italic; letter-spacing: 0.04em; }
+.tb h1 { margin: 6px 0 0; font-size: 22px; line-height: 1.4; font-weight: 800; }
+.tb-lead { margin: 8px 0 0; color: #6d625c; font-size: 13px; line-height: 1.7; }
+.tb-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; padding: 8px; border: 1px solid #f0e4df; border-radius: 12px; background: #fff; }
+.tb-kind > span { flex: 0 0 100%; color: #6d625c; font-size: 11px; font-weight: 700; line-height: 1.35; }
+.tb-kind label { display: flex; flex: 1; align-items: center; justify-content: center; gap: 4px; min-height: 36px; border: 1px solid transparent; border-radius: 999px; color: #4d433e; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tb-kind label.is-on { border-color: #9d2433; color: #9d2433; }
+.tb-kind input { width: 14px; height: 14px; margin: 0; accent-color: #9d2433; }
+.tb-choice { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.tb-choice p { flex: 0 0 72px; margin: 0; border-radius: 8px; background: #9d2433; color: #fff; text-align: center; font-size: 13px; font-weight: 800; line-height: 40px; }
+.tb-choice label { position: relative; flex: 1 1 0; min-width: 0; }
+.tb-choice svg { position: absolute; left: 8px; top: 11px; width: 16px; height: 16px; color: #9d2433; pointer-events: none; }
+.tb-choice select { display: block; width: 100%; min-width: 0; height: 40px; box-sizing: border-box; border: 1px solid #eadfd9; border-radius: 10px; background: #fff; color: #2a211c; font-size: 16px; padding: 0 8px 0 28px; }
+.tb-features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 4px; margin: 18px 0 0; padding: 14px 8px; list-style: none; border: 1px solid #f0e4df; border-radius: 14px; background: #fffaf8; }
+.tb-features li { text-align: center; color: #6d564c; font-size: 11px; font-weight: 700; line-height: 1.35; }
+.tb-features svg { display: block; width: 22px; height: 22px; margin: 0 auto 4px; color: #9d2433; }
+.tb-next { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 54px; margin-top: 16px; border: 0; border-radius: 999px; background: #9d2433; color: #fff; font-size: 16px; font-weight: 800; }
+.tb-next:disabled { background: #c7a3a8; }
+.tb-next svg { width: 18px; height: 18px; }
+.tb-back { display: block; width: 100%; margin-top: 10px; border: 0; background: transparent; color: #8a7b74; font-size: 13px; font-weight: 700; }
+.tb-note { margin: 12px 0 0; color: #8a7b74; font-size: 11px; line-height: 1.6; text-align: center; }
+.tb-error { margin: 12px 0 0; color: #9d2433; font-size: 13px; font-weight: 700; }
+.tb-text { display: block; margin-top: 14px; font-size: 13px; font-weight: 800; }
+.tb-text input { display: block; width: 100%; box-sizing: border-box; height: 48px; margin-top: 6px; border: 1px solid #eadfd9; border-radius: 12px; padding: 0 14px; color: #2a211c; font-size: 16px; }
+.tb-done { margin: 16px 0 0; padding: 0; list-style: none; }
+.tb-done li { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; padding: 12px 14px; border: 1px solid #f0e4df; border-radius: 12px; font-size: 14px; font-weight: 800; }
+.tb-done span { color: #9d2433; font-size: 12px; }
+`;

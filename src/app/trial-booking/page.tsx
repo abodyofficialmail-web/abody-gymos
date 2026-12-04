@@ -15,7 +15,7 @@ export default function TrialBookingPage({
   const state = decodeSurveyState(encoded);
   if (!verifySurveyLink(userId, encoded, sig, secret) || !state || !sendsBookingForm(state.when)) {
     return (
-      <main style={{ minHeight: "100vh", background: "#f4f1ea", color: "#1c1915", padding: "48px 20px", fontSize: 15, lineHeight: 1.7 }}>
+      <main style={{ minHeight: "100vh", background: "#fff", color: "#2a211c", padding: "48px 20px", fontSize: 15, lineHeight: 1.7 }}>
         このリンクは無効です。LINEの予約ボタンから開き直してください。
       </main>
     );

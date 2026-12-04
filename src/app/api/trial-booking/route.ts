@@ -17,6 +17,8 @@ export async function POST(request: Request) {
     s?: string;
     sig?: string;
     name?: string;
+    phone?: string;
+    kind?: string;
     choices?: ChoiceInput[];
   } | null;
   const userId = String(body?.u ?? "");
@@ -29,9 +31,15 @@ export async function POST(request: Request) {
   }
 
   const name = String(body?.name ?? "").trim().slice(0, 40);
+  const phone = String(body?.phone ?? "").trim().replace(/[^\d]/g, "").slice(0, 13);
+  const kind = body?.kind === "stretch" || body?.kind === "either" ? body.kind : body?.kind === "training" ? "training" : "";
+  const kindText = kind === "stretch" ? "ストレッチ" : kind === "either" ? "どちらでも良い" : kind === "training" ? "トレーニング" : "";
   const parsed = (Array.isArray(body?.choices) ? body.choices : []).slice(0, 3).map(parseChoice);
-  if (!name || parsed.length !== 3 || parsed.some((choice) => !choice)) {
-    return Response.json({ error: "お名前と、第1候補から第3候補までの日時を確認してください。" }, { status: 400 });
+  if (!name || !kindText || parsed.length !== 3 || parsed.some((choice) => !choice)) {
+    return Response.json({ error: "お名前、体験内容、第1希望から第3希望までの日時を確認してください。" }, { status: 400 });
+  }
+  if (String(body?.phone ?? "").trim() && phone.length < 10) {
+    return Response.json({ error: "電話番号を確認してください。" }, { status: 400 });
   }
   const choices = parsed as NonNullable<(typeof parsed)[number]>[];
   const now = DateTime.now().setZone(TZ);
@@ -43,7 +51,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "同じ日時は1つにしてください。" }, { status: 400 });
   }
 
-  const labels = choices.map((choice, index) => `第${index + 1}候補 ${choice.label}`);
+  const labels = choices.map((choice, index) => `第${index + 1}希望 ${choice.label}`);
   const choiceStamp = choices.map((choice) => choice.start.toUTC().toISO()).join(",");
   let supabase: ReturnType<typeof createSupabaseServiceClient>;
   try {
@@ -70,13 +78,13 @@ export async function POST(request: Request) {
         store_id: store.id,
         member_id: null,
         trainer_id: null,
-        guest_name: `${name}・第${index + 1}候補`.slice(0, 80),
+        guest_name: `${name}・第${index + 1}希望`.slice(0, 80),
         blocks_capacity: false,
         start_at: choice.start.toUTC().toISO()!,
         end_at: choice.end.toUTC().toISO()!,
         session_type: "store",
         status: "requested",
-        notes: `created_from=trial_line_ueno|line=${userId}|rank=${index + 1}|choices=${choiceStamp}`,
+        notes: `created_from=trial_line_ueno|line=${userId}|rank=${index + 1}|kind=${kind}|phone=${phone}|choices=${choiceStamp}`,
       })
       .select("id")
       .single();
@@ -116,7 +124,7 @@ export async function POST(request: Request) {
         messages: [
           {
             type: "text",
-            text: `希望日時を受け付けました。\n上野店\n${name}\n${labels.join("\n")}\n\nこの中から1つ確定して、ご連絡します。`,
+            text: `希望日時を受け付けました。\n上野店\n${name}\n体験内容: ${kindText}\n${labels.join("\n")}\n\nこの中から1つ確定して、ご連絡します。`,
           },
         ],
       }),
