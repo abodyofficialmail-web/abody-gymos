@@ -48,6 +48,11 @@ describe("groupTrialBookingRows", () => {
     assert.equal(cards[0]?.kind, "トレーニングとストレッチ");
     assert.equal(cards[0]?.storeName, "上野");
     assert.equal(cards[0]?.held, false);
+    assert.equal(cards[0]?.trainerName, "");
+    assert.deepEqual(
+      cards[0]?.choices.map((choice) => choice.reservationId),
+      ["a", "b", "c"]
+    );
     assert.deepEqual(
       cards[0]?.choices.map((choice) => choice.rank),
       [1, 2, 3]
@@ -62,12 +67,15 @@ describe("groupTrialBookingRows", () => {
           id: "a",
           start_at: "2026-12-10T01:00:00.000Z",
           blocks_capacity: true,
+          trainer_id: "trainer-1",
           notes: "created_from=trial_line_ueno|line=U2|rank=1|kind=training|phone=|choices=a",
         }),
       ],
-      stores
+      stores,
+      new Map([["trainer-1", "山田"]])
     );
     assert.equal(cards[0]?.held, true);
+    assert.equal(cards[0]?.trainerName, "山田");
     assert.equal(cards[0]?.kind, "トレーニング");
     assert.equal(cards[0]?.phone, "");
   });
