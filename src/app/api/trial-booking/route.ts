@@ -2,6 +2,7 @@ import { DateTime } from "luxon";
 import { trialLineChannelByKey, trialLineSourceTag } from "@/lib/lineTrialChannel";
 import { insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
+import { trialBookingReceiptLine } from "@/lib/trialBookingReceipt";
 import { decodeSurveyState, sendsBookingForm, verifySurveyLink } from "@/lib/trialLineSurvey";
 
 export const runtime = "nodejs";
@@ -54,6 +55,16 @@ export async function POST(request: Request) {
   }
 
   const labels = choices.map((choice, index) => `第${index + 1}希望 ${choice.label}`);
+  const receipt = trialBookingReceiptLine({
+    name,
+    storeName: channel.storeName,
+    kindText,
+    choices: [
+      choices[0].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
+      choices[1].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
+      choices[2].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
+    ],
+  });
   const choiceStamp = choices.map((choice) => choice.start.toUTC().toISO()).join(",");
   let supabase: ReturnType<typeof createSupabaseServiceClient>;
   try {
@@ -141,7 +152,7 @@ export async function POST(request: Request) {
         messages: [
           {
             type: "text",
-            text: `希望日時を受け付けました。\n${channel.storeName}店\n${name}\n体験内容: ${kindText}\n${labels.join("\n")}\n\nこの中から1つ確定して、ご連絡します。`,
+            text: receipt,
           },
         ],
       }),
