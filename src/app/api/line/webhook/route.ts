@@ -12,7 +12,9 @@ import {
   applySurveyText,
   decodeSurveyState,
   encodeSurveyState,
+  isTrialBookingMenuTap,
   openingSurveyMessages,
+  trialBookingMenuMessages,
   type LineOutbound,
   type SurveyLinkContext,
   type TrialSurveyState,
@@ -421,6 +423,11 @@ export async function POST(request: Request) {
         const postback = event.postback?.data ?? "";
         const text = event.message?.type === "text" ? event.message.text ?? "" : "";
         const surveyCtx = trialSurveyContext(userId);
+        if (isTrialBookingMenuTap(text) || postback === "trial-book") {
+          const messages = trialBookingMenuMessages(surveyCtx);
+          if (messages.length) await replyLineMessages(detected.token, replyToken, messages);
+          continue;
+        }
         let next: { state: TrialSurveyState; messages: LineOutbound[] } | null = null;
         if (postback.startsWith("ts|")) {
           const [, encoded = "", action = "", value = ""] = postback.split("|");

@@ -8,7 +8,9 @@ import {
   decodeSurveyState,
   encodeSurveyState,
   postbackData,
+  isTrialBookingMenuTap,
   sendsBookingForm,
+  trialBookingMenuMessages,
   trialBookingUrl,
   verifySurveyLink,
   signSurveyLink,
@@ -110,5 +112,13 @@ describe("体験用アンケート", () => {
     assert.equal(verifySurveyLink("U1", encoded, sig, "secret"), true);
     assert.equal(verifySurveyLink("U1", encoded, sig, "other"), false);
     assert.deepEqual(decodeSurveyState(encoded)?.triggers, full.triggers);
+  });
+
+  it("無料体験予約のメニュー文章には予約フォームを返す", () => {
+    assert.equal(isTrialBookingMenuTap("初回の無料体験希望ですね！ 上野店です"), true);
+    assert.equal(isTrialBookingMenuTap("こんにちは"), false);
+    const messages = trialBookingMenuMessages(ctx);
+    assert.match(JSON.stringify(messages), /予約する/);
+    assert.match(JSON.stringify(messages), /trial-booking/);
   });
 });

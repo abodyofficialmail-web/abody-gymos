@@ -338,6 +338,41 @@ export function trialBookingUrl(state: TrialSurveyState, ctx: SurveyLinkContext)
   return `${ctx.origin}/trial-booking?${params}`;
 }
 
+/** リッチメニューC「無料体験予約」が送る文章。 */
+export function isTrialBookingMenuTap(text: string): boolean {
+  const normalized = text.normalize("NFKC").replace(/[\s\u3000]+/g, "");
+  return normalized.startsWith("初回の無料体験希望ですね");
+}
+
+export function trialBookingMenuMessages(ctx: SurveyLinkContext): LineOutbound[] {
+  const url = trialBookingUrl({ step: "done", concerns: [], triggers: [], when: "try" }, ctx);
+  if (!url) return [];
+  return [
+    textMessage("上野店の体験予約は、こちらからできます。"),
+    {
+      type: "flex",
+      altText: "上野店の体験予約",
+      contents: {
+        type: "bubble",
+        body: {
+          type: "box",
+          layout: "vertical",
+          contents: [
+            { type: "text", text: "上野店の体験予約", weight: "bold", size: "md", wrap: true },
+            { type: "text", text: "第1希望から第3希望まで送れます。", size: "xs", color: "#6B7280", wrap: true, margin: "md" },
+            {
+              type: "button",
+              style: "primary",
+              margin: "lg",
+              action: { type: "uri", label: "予約する", uri: url },
+            },
+          ],
+        },
+      },
+    },
+  ];
+}
+
 function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutbound[] {
   const lines = [
     "ありがとうございます。",
