@@ -137,15 +137,15 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
         ) : (
           <header className="tb-banner">
             <p>Abody</p>
-            <strong>{props.storeName}店の体験予約</strong>
+            <strong>{props.storeName}店 無料体験予約</strong>
           </header>
         )}
         <Steps current={step} />
         {step === 1 ? (
           <section className="tb-body">
             <p className="tb-step">STEP 1 / 3</p>
-            <h1>ご希望の日時を3つお選びください</h1>
-            <p className="tb-lead">体験内容を選び、第1希望から第3希望まで日時を入れてください。3つとも必須です。</p>
+            <h1>ご都合の良い日時を第3希望までお選びください</h1>
+            <p className="tb-lead">スケジュールを確認し、ご案内させていただきます！</p>
             <div className="tb-kind">
               <div className="tb-kind-head">
                 <span>体験内容（希望）</span>

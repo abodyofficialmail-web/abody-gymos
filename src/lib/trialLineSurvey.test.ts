@@ -98,7 +98,8 @@ describe("体験用アンケート", () => {
     assert.equal(later?.messages.length, 1);
     const book = applySurveyPostback("s=when&g=f&e=0&c=d&p=3m&t=r", "pick", "now", ctx);
     assert.equal(book?.state.step, "done");
-    assert.match(JSON.stringify(book?.messages), /予約する/);
+    assert.match(JSON.stringify(book?.messages), /体験希望日時を選択する/);
+    assert.match(JSON.stringify(book?.messages), /上野店 無料体験予約/);
     assert.match(String(trialBookingUrl(book!.state, ctx)), /\/trial-booking\?/);
   });
 
@@ -127,12 +128,13 @@ describe("体験用アンケート", () => {
     const messages = trialBookingMenuMessages(ctx, "和");
     assert.match(trialBookingMenuText("和"), /^和さん無料体験をご希望いただきありがとうございます/);
     assert.match(trialBookingMenuText("和"), /Abodyのひろむです！/);
-    assert.match(JSON.stringify(messages), /予約する/);
+    assert.match(JSON.stringify(messages), /体験希望日時を選択する/);
+    assert.match(JSON.stringify(messages), /上野店 無料体験予約/);
     assert.match(JSON.stringify(messages), /trial-booking/);
     assert.match(JSON.stringify(messages), /ch=trial_ueno/);
     const shinjuku = { ...ctx, storeName: "新宿", channelKey: "trial_shinjuku" as const };
     const shinjukuMessages = trialBookingMenuMessages(shinjuku);
-    assert.match(JSON.stringify(shinjukuMessages), /新宿店の体験予約/);
+    assert.match(JSON.stringify(shinjukuMessages), /新宿店 無料体験予約/);
     assert.match(JSON.stringify(shinjukuMessages), /ch=trial_shinjuku/);
   });
 });

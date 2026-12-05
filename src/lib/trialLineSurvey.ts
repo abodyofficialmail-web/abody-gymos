@@ -359,34 +359,36 @@ Abodyのひろむです！
 ご不明点やご相談がございましたら、お気軽にこちらのLINEにてご連絡くださいませ！`;
 }
 
+export function trialBookingFormCard(storeName: string, url: string): LineOutbound {
+  const title = `${storeName}店 無料体験予約`;
+  return {
+    type: "flex",
+    altText: title,
+    contents: {
+      type: "bubble",
+      body: {
+        type: "box",
+        layout: "vertical",
+        contents: [
+          { type: "text", text: title, weight: "bold", size: "md", wrap: true },
+          { type: "text", text: "ご都合の良い日時を第3希望までお選びください😊", size: "sm", wrap: true, margin: "md" },
+          { type: "text", text: "スケジュールを確認し、ご案内させていただきます！", size: "sm", wrap: true, margin: "md" },
+          {
+            type: "button",
+            style: "primary",
+            margin: "lg",
+            action: { type: "uri", label: "体験希望日時を選択する", uri: url },
+          },
+        ],
+      },
+    },
+  };
+}
+
 export function trialBookingMenuMessages(ctx: SurveyLinkContext, guestName = ""): LineOutbound[] {
   const url = trialBookingUrl({ step: "done", concerns: [], triggers: [], when: "try" }, ctx);
   if (!url) return [];
-  const bookingLabel = `${ctx.storeName}店の体験予約`;
-  return [
-    textMessage(trialBookingMenuText(guestName)),
-    {
-      type: "flex",
-      altText: bookingLabel,
-      contents: {
-        type: "bubble",
-        body: {
-          type: "box",
-          layout: "vertical",
-          contents: [
-            { type: "text", text: bookingLabel, weight: "bold", size: "md", wrap: true },
-            { type: "text", text: "第1希望から第3希望まで送れます。", size: "xs", color: "#6B7280", wrap: true, margin: "md" },
-            {
-              type: "button",
-              style: "primary",
-              margin: "lg",
-              action: { type: "uri", label: "予約する", uri: url },
-            },
-          ],
-        },
-      },
-    },
-  ];
+  return [textMessage(trialBookingMenuText(guestName)), trialBookingFormCard(ctx.storeName, url)];
 }
 
 function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutbound[] {
@@ -403,36 +405,11 @@ function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): Li
   lines.push(`始める時期: ${state.when ? WHEN_LABEL[state.when] : ""}`);
   lines.push("");
   const url = trialBookingUrl(state, ctx);
-  const bookingLabel = `${ctx.storeName}店の体験予約`;
   if (!url) {
     lines.push("来月に合わせて、空きが出たタイミングでご案内します。");
     return [textMessage(lines.join("\n"))];
   }
-  lines.push("希望日時を3つ送ってください。その中から1つ確定します。");
-  return [
-    textMessage(lines.join("\n")),
-    {
-      type: "flex",
-      altText: bookingLabel,
-      contents: {
-        type: "bubble",
-        body: {
-          type: "box",
-          layout: "vertical",
-          contents: [
-            { type: "text", text: bookingLabel, weight: "bold", size: "md", wrap: true },
-            { type: "text", text: "第1候補から第3候補まで送れます。", size: "xs", color: "#6B7280", wrap: true, margin: "md" },
-            {
-              type: "button",
-              style: "primary",
-              margin: "lg",
-              action: { type: "uri", label: "予約する", uri: url },
-            },
-          ],
-        },
-      },
-    },
-  ];
+  return [textMessage(lines.join("\n")), trialBookingFormCard(ctx.storeName, url)];
 }
 
 function multiButton(label: string, value: string, selected: boolean): CardButton {
