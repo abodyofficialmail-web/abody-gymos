@@ -5,7 +5,7 @@
  *   node --import tsx scripts/line-rich-menu.mjs pull --channel=ueno
  *   node --import tsx scripts/line-rich-menu.mjs push --channel=ueno --menu=立地
  *
- * チャネル: trial-ueno / ueno / shinjuku / sakuragicho / fukuoka / ebisu
+ * チャネル: trial-ueno / trial-ebisu / trial-shinjuku / trial-sakuragicho / trial-fukuoka / ueno / shinjuku / sakuragicho / fukuoka / ebisu
  * 会員用トークンは再発行しない。ファイルは line-rich-menus/<channel>/<メニュー名>/ に置く。
  */
 import fs from "fs";

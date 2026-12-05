@@ -17,7 +17,13 @@ import {
   type TrialSurveyState,
 } from "./trialLineSurvey.ts";
 
-const ctx = { userId: "U1", origin: "https://abody.example", secret: "secret" };
+const ctx = {
+  userId: "U1",
+  origin: "https://abody.example",
+  secret: "secret",
+  storeName: "上野",
+  channelKey: "trial_ueno" as const,
+};
 
 function stateAfter(encoded: string, action: string, value: string): TrialSurveyState {
   const result = applySurveyPostback(encoded, action, value, ctx);
@@ -120,5 +126,10 @@ describe("体験用アンケート", () => {
     const messages = trialBookingMenuMessages(ctx);
     assert.match(JSON.stringify(messages), /予約する/);
     assert.match(JSON.stringify(messages), /trial-booking/);
+    assert.match(JSON.stringify(messages), /ch=trial_ueno/);
+    const shinjuku = { ...ctx, storeName: "新宿", channelKey: "trial_shinjuku" as const };
+    const shinjukuMessages = trialBookingMenuMessages(shinjuku);
+    assert.match(JSON.stringify(shinjukuMessages), /新宿店の体験予約/);
+    assert.match(JSON.stringify(shinjukuMessages), /ch=trial_shinjuku/);
   });
 });

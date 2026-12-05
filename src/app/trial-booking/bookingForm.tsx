@@ -43,7 +43,7 @@ function kindLabel(kind: Kind) {
   return KINDS.find((item) => item.value === kind)?.label ?? "";
 }
 
-export function BookingForm(props: { userId: string; encoded: string; sig: string }) {
+export function BookingForm(props: { userId: string; encoded: string; sig: string; channelKey: string; storeName: string }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [kind, setKind] = useState<Kind>("training");
   const [choices, setChoices] = useState<Choice[]>(emptyChoices);
@@ -107,6 +107,7 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
           u: props.userId,
           s: props.encoded,
           sig: props.sig,
+          ch: props.channelKey,
           name: trimmed,
           phone: phone.trim(),
           kind,
@@ -131,7 +132,14 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
     <main className="tb">
       <style>{css}</style>
       <div className="tb-sheet">
-        <img className="tb-hero" src="/trial-booking/ueno-hero.jpg" alt="Abody 上野店の体験予約フォーム" />
+        {props.storeName === "上野" ? (
+          <img className="tb-hero" src="/trial-booking/ueno-hero.jpg" alt="Abody 上野店の体験予約フォーム" />
+        ) : (
+          <header className="tb-banner">
+            <p>Abody</p>
+            <strong>{props.storeName}店の体験予約</strong>
+          </header>
+        )}
         <Steps current={step} />
         {step === 1 ? (
           <section className="tb-body">
@@ -327,6 +335,9 @@ const css = `
 .tb { min-height: 100vh; background: #fff; color: #2a211c; }
 .tb-sheet { max-width: 430px; margin: 0 auto; }
 .tb-hero { display: block; width: 100%; height: auto; }
+.tb-banner { padding: 28px 20px 22px; background: #9d2433; color: #fff; }
+.tb-banner p { margin: 0; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; }
+.tb-banner strong { display: block; margin-top: 6px; font-size: 22px; line-height: 1.4; font-weight: 800; }
 .tb-steps { display: flex; align-items: flex-start; justify-content: space-between; margin: 0; padding: 8px 28px 0; list-style: none; }
 .tb-steps li { position: relative; flex: 1; text-align: center; font-size: 11px; font-weight: 700; color: #b7aea8; line-height: 1.35; }
 .tb-steps li span { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0 auto 6px; border-radius: 50%; background: #efe7e3; color: #9a8d86; font-size: 13px; }

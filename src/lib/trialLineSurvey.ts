@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import type { TrialLineChannelKey } from "./lineTrialChannel";
 
 export type TrialGender = "m" | "f";
 export type TrialExp = "0" | "1" | "2";
@@ -25,6 +26,8 @@ export type SurveyLinkContext = {
   userId: string;
   origin: string;
   secret: string;
+  storeName: string;
+  channelKey: TrialLineChannelKey;
 };
 
 const STEP_IMAGE: Partial<Record<TrialStep, string>> = {
@@ -115,7 +118,7 @@ export function decodeSurveyState(raw: string): TrialSurveyState | null {
 
 export function openingSurveyMessages(ctx: SurveyLinkContext): LineOutbound[] {
   return [
-    textMessage("友だち追加ありがとうございます。上野店です。\n体験のご案内の前に、6つだけ聞かせてください。"),
+    textMessage(`友だち追加ありがとうございます。${ctx.storeName}店です。\n体験のご案内の前に、6つだけ聞かせてください。`),
     questionCard(emptyTrialSurveyState(), ctx),
   ];
 }
@@ -334,7 +337,7 @@ export function trialBookingUrl(state: TrialSurveyState, ctx: SurveyLinkContext)
   if (!sendsBookingForm(state.when)) return null;
   const encoded = encodeSurveyState({ ...state, step: "done" });
   const sig = signSurveyLink(ctx.userId, encoded, ctx.secret);
-  const params = new URLSearchParams({ u: ctx.userId, s: encoded, sig });
+  const params = new URLSearchParams({ u: ctx.userId, s: encoded, sig, ch: ctx.channelKey });
   return `${ctx.origin}/trial-booking?${params}`;
 }
 
@@ -347,18 +350,19 @@ export function isTrialBookingMenuTap(text: string): boolean {
 export function trialBookingMenuMessages(ctx: SurveyLinkContext): LineOutbound[] {
   const url = trialBookingUrl({ step: "done", concerns: [], triggers: [], when: "try" }, ctx);
   if (!url) return [];
+  const bookingLabel = `${ctx.storeName}店の体験予約`;
   return [
-    textMessage("上野店の体験予約は、こちらからできます。"),
+    textMessage(`${bookingLabel}は、こちらからできます。`),
     {
       type: "flex",
-      altText: "上野店の体験予約",
+      altText: bookingLabel,
       contents: {
         type: "bubble",
         body: {
           type: "box",
           layout: "vertical",
           contents: [
-            { type: "text", text: "上野店の体験予約", weight: "bold", size: "md", wrap: true },
+            { type: "text", text: bookingLabel, weight: "bold", size: "md", wrap: true },
             { type: "text", text: "第1希望から第3希望まで送れます。", size: "xs", color: "#6B7280", wrap: true, margin: "md" },
             {
               type: "button",
@@ -387,6 +391,7 @@ function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): Li
   lines.push(`始める時期: ${state.when ? WHEN_LABEL[state.when] : ""}`);
   lines.push("");
   const url = trialBookingUrl(state, ctx);
+  const bookingLabel = `${ctx.storeName}店の体験予約`;
   if (!url) {
     lines.push("来月に合わせて、空きが出たタイミングでご案内します。");
     return [textMessage(lines.join("\n"))];
@@ -396,14 +401,14 @@ function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): Li
     textMessage(lines.join("\n")),
     {
       type: "flex",
-      altText: "上野店の体験予約",
+      altText: bookingLabel,
       contents: {
         type: "bubble",
         body: {
           type: "box",
           layout: "vertical",
           contents: [
-            { type: "text", text: "上野店の体験予約", weight: "bold", size: "md", wrap: true },
+            { type: "text", text: bookingLabel, weight: "bold", size: "md", wrap: true },
             { type: "text", text: "第1候補から第3候補まで送れます。", size: "xs", color: "#6B7280", wrap: true, margin: "md" },
             {
               type: "button",

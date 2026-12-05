@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { getAppUrl } from "@/lib/constants";
-import { getTrialLineChannelConfigs } from "@/lib/lineTrialChannel";
+import { trialLineChannelByKey } from "@/lib/lineTrialChannel";
 import {
   applyMultiSubmit,
   decodeSurveyState,
@@ -17,14 +17,16 @@ export async function POST(request: Request) {
     u?: string;
     s?: string;
     sig?: string;
+    ch?: string;
     values?: string[];
     otherText?: string;
   } | null;
   const userId = String(body?.u ?? "");
   const encoded = String(body?.s ?? "");
   const sig = String(body?.sig ?? "");
-  const secret = process.env.LINE_TRIAL_CHANNEL_SECRET_UENO ?? "";
-  if (!verifySurveyLink(userId, encoded, sig, secret)) {
+  const channel = trialLineChannelByKey(body?.ch);
+  const secret = channel?.secret ?? "";
+  if (!channel || !verifySurveyLink(userId, encoded, sig, secret)) {
     return Response.json({ error: "無効なリンクです。" }, { status: 400 });
   }
   const state = decodeSurveyState(encoded);
@@ -33,6 +35,8 @@ export async function POST(request: Request) {
     userId,
     origin: getAppUrl(),
     secret,
+    storeName: channel.storeName,
+    channelKey: channel.key,
   });
   if (!result.ok) return Response.json({ error: result.error }, { status: 400 });
 
@@ -53,9 +57,8 @@ export async function POST(request: Request) {
     if (error) console.error("trial survey save failed", error.message);
   }
 
-  const token = getTrialLineChannelConfigs().find((channel) => channel.key === "trial_ueno")?.token;
-  if (!token) return Response.json({ error: "送信の準備ができていません。" }, { status: 500 });
-  const pushed = await pushMessages(token, userId, result.messages);
+  if (!channel.token) return Response.json({ error: "送信の準備ができていません。" }, { status: 500 });
+  const pushed = await pushMessages(channel.token, userId, result.messages);
   if (!pushed.ok) return Response.json({ error: "LINEへの送信に失敗しました。" }, { status: 502 });
   return Response.json({ ok: true });
 }

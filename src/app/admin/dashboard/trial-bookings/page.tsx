@@ -1,3 +1,4 @@
+import { TRIAL_LINE_CHANNEL_KEYS, trialLineSourceTag } from "@/lib/lineTrialChannel";
 import { DashboardShell } from "../_components/DashboardShell";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { groupTrialBookingRows, type TrialBookingRow } from "@/lib/trialBookingInbox";
@@ -17,7 +18,7 @@ export default async function TrialBookingsPage() {
     const { data, error: queryError } = await supabase
       .from("reservations")
       .select("id, guest_name, start_at, end_at, status, notes, blocks_capacity, trainer_id, created_at, store_id")
-      .ilike("notes", "*created_from=trial_line_ueno*")
+      .or(TRIAL_LINE_CHANNEL_KEYS.map((key) => `notes.ilike.*created_from=${trialLineSourceTag(key)}*`).join(","))
       .neq("status", "cancelled")
       .order("created_at", { ascending: false })
       .limit(300);

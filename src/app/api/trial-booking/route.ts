@@ -1,5 +1,5 @@
 import { DateTime } from "luxon";
-import { getTrialLineChannelConfigs } from "@/lib/lineTrialChannel";
+import { trialLineChannelByKey, trialLineSourceTag } from "@/lib/lineTrialChannel";
 import { insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { decodeSurveyState, sendsBookingForm, verifySurveyLink } from "@/lib/trialLineSurvey";
@@ -16,6 +16,7 @@ export async function POST(request: Request) {
     u?: string;
     s?: string;
     sig?: string;
+    ch?: string;
     name?: string;
     phone?: string;
     kind?: string;
@@ -24,9 +25,10 @@ export async function POST(request: Request) {
   const userId = String(body?.u ?? "");
   const encoded = String(body?.s ?? "");
   const sig = String(body?.sig ?? "");
-  const secret = process.env.LINE_TRIAL_CHANNEL_SECRET_UENO ?? "";
+  const channel = trialLineChannelByKey(body?.ch);
+  const secret = channel?.secret ?? "";
   const state = decodeSurveyState(encoded);
-  if (!verifySurveyLink(userId, encoded, sig, secret) || !state || !sendsBookingForm(state.when)) {
+  if (!channel || !verifySurveyLink(userId, encoded, sig, secret) || !state || !sendsBookingForm(state.when)) {
     return Response.json({ error: "無効なリンクです。" }, { status: 400 });
   }
 
@@ -57,10 +59,10 @@ export async function POST(request: Request) {
   try {
     supabase = createSupabaseServiceClient();
   } catch {
-    return Response.json({ error: "上野店を読み込めませんでした。" }, { status: 500 });
+    return Response.json({ error: `${channel.storeName}店を読み込めませんでした。` }, { status: 500 });
   }
-  const { data: store, error: storeErr } = await supabase.from("stores").select("id, name").eq("name", "上野").maybeSingle();
-  if (storeErr || !store) return Response.json({ error: "上野店を読み込めませんでした。" }, { status: 500 });
+  const { data: store, error: storeErr } = await supabase.from("stores").select("id, name").eq("name", channel.storeName).maybeSingle();
+  if (storeErr || !store) return Response.json({ error: `${channel.storeName}店を読み込めませんでした。` }, { status: 500 });
 
   // reservation_status に requested は無い。枠を押さえない confirmed で候補を残す。
   const prior = await supabase
@@ -76,7 +78,7 @@ export async function POST(request: Request) {
   const priorIds = (prior.data ?? [])
     .filter((row) => {
       const notes = String(row.notes ?? "");
-      return notes.includes("created_from=trial_line_ueno") && notes.includes(`line=${userId}|`) && row.blocks_capacity === false;
+      return notes.includes(`created_from=${trialLineSourceTag(channel.key)}`) && notes.includes(`line=${userId}|`) && row.blocks_capacity === false;
     })
     .map((row) => String(row.id));
   if (priorIds.length > 0) {
@@ -98,7 +100,7 @@ export async function POST(request: Request) {
         end_at: choice.end.toUTC().toISO()!,
         session_type: "store",
         status: "confirmed",
-        notes: `created_from=trial_line_ueno|line=${userId}|rank=${index + 1}|kind=${kind}|phone=${phone}|choices=${choiceStamp}`,
+        notes: `created_from=${trialLineSourceTag(channel.key)}|line=${userId}|rank=${index + 1}|kind=${kind}|phone=${phone}|choices=${choiceStamp}`,
       })
       .select("id")
       .single();
@@ -130,17 +132,16 @@ export async function POST(request: Request) {
     }
   }
 
-  const token = getTrialLineChannelConfigs().find((channel) => channel.key === "trial_ueno")?.token;
-  if (token) {
+  if (channel.token) {
     await fetch("https://api.line.me/v2/bot/message/push", {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${channel.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         to: userId,
         messages: [
           {
             type: "text",
-            text: `希望日時を受け付けました。\n上野店\n${name}\n体験内容: ${kindText}\n${labels.join("\n")}\n\nこの中から1つ確定して、ご連絡します。`,
+            text: `希望日時を受け付けました。\n${channel.storeName}店\n${name}\n体験内容: ${kindText}\n${labels.join("\n")}\n\nこの中から1つ確定して、ご連絡します。`,
           },
         ],
       }),

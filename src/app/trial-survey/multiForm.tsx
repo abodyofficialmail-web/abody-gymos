@@ -8,6 +8,7 @@ export function MultiForm(props: {
   userId: string;
   encoded: string;
   sig: string;
+  channelKey: string;
   title: string;
   options: Option[];
   allowOther: boolean;
@@ -41,6 +42,7 @@ export function MultiForm(props: {
           u: props.userId,
           s: props.encoded,
           sig: props.sig,
+          ch: props.channelKey,
           values: selected,
           otherText,
         }),

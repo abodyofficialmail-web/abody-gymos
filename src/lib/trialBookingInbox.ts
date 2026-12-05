@@ -1,4 +1,5 @@
 import { DateTime } from "luxon";
+import { trialChannelKeyFromNotes } from "./lineTrialChannel";
 
 const TZ = "Asia/Tokyo";
 
@@ -76,13 +77,15 @@ export function groupTrialBookingRows(
 
   for (const row of rows) {
     const notes = String(row.notes ?? "");
-    if (!notes.includes("created_from=trial_line_ueno")) continue;
+    const channelKey = trialChannelKeyFromNotes(notes);
+    if (!channelKey) continue;
     if (String(row.status ?? "") === "cancelled") continue;
     const lineUserId = trialLineUserId(notes) || row.id;
+    const groupKey = `${channelKey}:${lineUserId}`;
     const rank = Number(notes.match(/(?:^|\|)rank=(\d+)/)?.[1] ?? 0);
     const phone = notes.match(/(?:^|\|)phone=([^|]*)/)?.[1] ?? "";
     const kindKey = notes.match(/(?:^|\|)kind=([^|]+)/)?.[1] ?? "";
-    const current = groups.get(lineUserId) ?? {
+    const current = groups.get(groupKey) ?? {
       name: trialGuestName(row.guest_name),
       phone,
       kind: trialKindLabel(kindKey),
@@ -103,7 +106,7 @@ export function groupTrialBookingRows(
       label: formatWhen(row.start_at),
       held: row.blocks_capacity === true,
     });
-    groups.set(lineUserId, current);
+    groups.set(groupKey, current);
   }
 
   return [...groups.entries()]

@@ -1,7 +1,48 @@
 /** 体験予約用の公式LINE。会員用チャネルとは別アカウント。 */
-export type TrialLineChannelKey = "trial_ueno";
+export type TrialLineChannelKey =
+  | "trial_ebisu"
+  | "trial_ueno"
+  | "trial_sakuragicho"
+  | "trial_shinjuku"
+  | "trial_fukuoka";
 
-export const TRIAL_LINE_CHANNEL_KEYS: TrialLineChannelKey[] = ["trial_ueno"];
+export const TRIAL_LINE_CHANNEL_KEYS: TrialLineChannelKey[] = [
+  "trial_ebisu",
+  "trial_ueno",
+  "trial_sakuragicho",
+  "trial_shinjuku",
+  "trial_fukuoka",
+];
+
+type TrialLineChannelDef = {
+  key: TrialLineChannelKey;
+  storeName: string;
+  secretEnv: string;
+  tokenEnv: string;
+};
+
+const TRIAL_LINE_CHANNEL_DEFS: TrialLineChannelDef[] = [
+  { key: "trial_ebisu", storeName: "恵比寿", secretEnv: "LINE_TRIAL_CHANNEL_SECRET_EBISU", tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_EBISU" },
+  { key: "trial_ueno", storeName: "上野", secretEnv: "LINE_TRIAL_CHANNEL_SECRET_UENO", tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_UENO" },
+  {
+    key: "trial_sakuragicho",
+    storeName: "桜木町",
+    secretEnv: "LINE_TRIAL_CHANNEL_SECRET_SAKURAGICHO",
+    tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_SAKURAGICHO",
+  },
+  {
+    key: "trial_shinjuku",
+    storeName: "新宿",
+    secretEnv: "LINE_TRIAL_CHANNEL_SECRET_SHINJUKU",
+    tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_SHINJUKU",
+  },
+  {
+    key: "trial_fukuoka",
+    storeName: "福岡",
+    secretEnv: "LINE_TRIAL_CHANNEL_SECRET_FUKUOKA",
+    tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_FUKUOKA",
+  },
+];
 
 export type TrialLineChannelConfig = {
   key: TrialLineChannelKey;
@@ -20,12 +61,29 @@ export function countsAsMemberLineFollow(channelKey: unknown): boolean {
 }
 
 export function getTrialLineChannelConfigs(): TrialLineChannelConfig[] {
-  return [
-    {
-      key: "trial_ueno",
-      storeName: "上野",
-      secret: process.env.LINE_TRIAL_CHANNEL_SECRET_UENO,
-      token: process.env.LINE_TRIAL_CHANNEL_ACCESS_TOKEN_UENO,
-    },
-  ];
+  return TRIAL_LINE_CHANNEL_DEFS.map((channel) => ({
+    key: channel.key,
+    storeName: channel.storeName,
+    secret: process.env[channel.secretEnv],
+    token: process.env[channel.tokenEnv],
+  }));
+}
+
+/** リンクに店舗が無い既存の上野店URLは、上野の体験用として読む。 */
+export function trialLineChannelByKey(raw: unknown): TrialLineChannelConfig | null {
+  const key = String(raw ?? "").trim();
+  const configs = getTrialLineChannelConfigs();
+  if (!key) return configs.find((channel) => channel.key === "trial_ueno") ?? null;
+  return configs.find((channel) => channel.key === key) ?? null;
+}
+
+export function trialLineSourceTag(key: TrialLineChannelKey): string {
+  return `trial_line_${key.slice("trial_".length)}`;
+}
+
+export function trialChannelKeyFromNotes(notes: string): TrialLineChannelKey | null {
+  const tag = notes.match(/(?:^|\|)created_from=(trial_line_[a-z0-9_]+)(?:\||$)/)?.[1] ?? "";
+  if (!tag.startsWith("trial_line_")) return null;
+  const key = `trial_${tag.slice("trial_line_".length)}`;
+  return isTrialLineChannelKey(key) ? key : null;
 }

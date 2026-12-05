@@ -1,5 +1,9 @@
 export const RICH_MENU_CHANNELS = {
   "trial-ueno": { tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_UENO", label: "上野の体験" },
+  "trial-ebisu": { tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_EBISU", label: "恵比寿の体験" },
+  "trial-shinjuku": { tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_SHINJUKU", label: "新宿の体験" },
+  "trial-sakuragicho": { tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_SAKURAGICHO", label: "桜木町の体験" },
+  "trial-fukuoka": { tokenEnv: "LINE_TRIAL_CHANNEL_ACCESS_TOKEN_FUKUOKA", label: "福岡の体験" },
   ueno: { tokenEnv: "LINE_CHANNEL_ACCESS_TOKEN_UENO", label: "上野の会員" },
   shinjuku: { tokenEnv: "LINE_CHANNEL_ACCESS_TOKEN_SHINJUKU", label: "新宿" },
   sakuragicho: { tokenEnv: "LINE_CHANNEL_ACCESS_TOKEN_SAKURAGICHO", label: "桜木町" },

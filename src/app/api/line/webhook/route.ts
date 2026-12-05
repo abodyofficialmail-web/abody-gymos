@@ -6,7 +6,7 @@ import { sendGoalHearingInviteForMember } from "@/lib/goalHearingInviteSend";
 import { recordLineFollowEvent } from "@/lib/marketing/lineFollowEvents";
 import type { LineChannelKey } from "@/lib/lineChannel";
 import { getAppUrl } from "@/lib/constants";
-import { getTrialLineChannelConfigs, type TrialLineChannelKey } from "@/lib/lineTrialChannel";
+import { getTrialLineChannelConfigs, type TrialLineChannelConfig, type TrialLineChannelKey } from "@/lib/lineTrialChannel";
 import {
   applySurveyPostback,
   applySurveyText,
@@ -123,11 +123,13 @@ function detectChannelBySignature(rawBody: string, signature: string | null): De
 
 const TRIAL_SURVEY_PREFIX = "TRIAL:";
 
-function trialSurveyContext(userId: string): SurveyLinkContext {
+function trialSurveyContext(userId: string, channel: TrialLineChannelConfig): SurveyLinkContext {
   return {
     userId,
     origin: getAppUrl(),
-    secret: process.env.LINE_TRIAL_CHANNEL_SECRET_UENO ?? "",
+    secret: channel.secret ?? "",
+    storeName: channel.storeName,
+    channelKey: channel.key,
   };
 }
 
@@ -381,12 +383,14 @@ export async function POST(request: Request) {
   }
 
   if (detected.role === "trial") {
+    const trialChannel = getTrialLineChannelConfigs().find((channel) => channel.key === detected.key);
     console.log("channel判定", {
       channelId: body.destination ?? null,
       role: "trial",
       channelKey: detected.key,
       storeName: detected.storeName,
     });
+    if (!trialChannel) return jsonResponse({ ok: true }, 200);
     for (const event of body.events ?? []) {
       const groupId = event.source?.groupId?.trim() || "";
       const roomId = event.source?.roomId?.trim() || "";
@@ -409,7 +413,7 @@ export async function POST(request: Request) {
         if (event.type === "follow" && event.replyToken) {
           try {
             await saveTrialSurveyState(supabase, userId, { step: "gender", concerns: [], triggers: [] });
-            await replyLineMessages(detected.token, event.replyToken, openingSurveyMessages(trialSurveyContext(userId)));
+            await replyLineMessages(detected.token, event.replyToken, openingSurveyMessages(trialSurveyContext(userId, trialChannel)));
           } catch (e) {
             console.error("trial survey opening failed", e);
           }
@@ -422,7 +426,7 @@ export async function POST(request: Request) {
         const saved = await loadTrialSurveyState(supabase, userId);
         const postback = event.postback?.data ?? "";
         const text = event.message?.type === "text" ? event.message.text ?? "" : "";
-        const surveyCtx = trialSurveyContext(userId);
+        const surveyCtx = trialSurveyContext(userId, trialChannel);
         if (isTrialBookingMenuTap(text) || postback === "trial-book") {
           const messages = trialBookingMenuMessages(surveyCtx);
           if (messages.length) await replyLineMessages(detected.token, replyToken, messages);

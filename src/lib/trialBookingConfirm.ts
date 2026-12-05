@@ -1,4 +1,6 @@
 import { DateTime } from "luxon";
+import { trialChannelKeyFromNotes } from "./lineTrialChannel";
+import { storeVisitAddressText } from "./storeAddresses";
 
 const TZ = "Asia/Tokyo";
 
@@ -15,13 +17,15 @@ export function noteField(notes: string, key: string): string {
 
 /** 確定した希望以外の、まだ枠を押さえていない候補。 */
 export function rowsToRelease(rows: TrialReleaseRow[], chosenId: string, lineUserId: string): string[] {
+  const chosenNotes = String(rows.find((row) => row.id === chosenId)?.notes ?? "");
+  const channelKey = trialChannelKeyFromNotes(chosenNotes);
   return rows
     .filter((row) => {
-      if (row.id === chosenId || !lineUserId) return false;
+      if (row.id === chosenId || !lineUserId || !channelKey) return false;
       if (row.blocks_capacity === true) return false;
       if (String(row.status ?? "") === "cancelled") return false;
       const notes = String(row.notes ?? "");
-      return notes.includes("created_from=trial_line_ueno") && notes.includes(`line=${lineUserId}|`);
+      return trialChannelKeyFromNotes(notes) === channelKey && notes.includes(`line=${lineUserId}|`);
     })
     .map((row) => row.id);
 }
@@ -42,9 +46,12 @@ export function trialConfirmCustomerLine(input: {
   name: string;
   startAt: string;
   endAt: string;
+  storeName?: string;
 }): string {
   const name = input.name.trim() || "お客";
   const when = trialCustomerWhen(input.startAt, input.endAt);
+  const storeName = input.storeName?.trim() || "上野";
+  if (storeName !== "上野") return trialConfirmCustomerLineForStore(name, when, storeName);
   return `${name}様
 この度は初回体験トレーニングのご予約ありがとうございます。
 
@@ -72,6 +79,33 @@ Abodyのひろむです☺️
 
 JR御徒町駅徒歩3分
 東京メトロ日比谷線上野駅徒歩7分`;
+}
+
+function trialConfirmCustomerLineForStore(name: string, when: string, storeName: string): string {
+  const place = trialStoreLabel(storeName);
+  const address = storeVisitAddressText(storeName);
+  const lines = [
+    `${name}様`,
+    "この度は初回体験トレーニングのご予約ありがとうございます。",
+    "",
+    "Abodyのひろむです☺️",
+    "",
+    "詳細を送らせていただきますのでご確認をお願いいたします。",
+    "",
+    "初回無料体験トレーニング",
+    `日時：${when}`,
+    "",
+    `---------${place}パーソナルorスタジオご来店のお客様———-------`,
+    "",
+    "当日は動きやすい服装でタオルを持ってお越しください！",
+    "更衣室がございますのでこちらにきて着替えていただいても大丈夫です😊",
+    "",
+    "お履き物は必要ございません！お飲み物はこちらでご用意しております！",
+    "",
+    "当日のトレーニング楽しみにお待ちしております！",
+  ];
+  if (address) lines.push("", "住所", address);
+  return lines.join("\n");
 }
 
 function trialCustomerWhen(startAt: string, endAt: string): string {

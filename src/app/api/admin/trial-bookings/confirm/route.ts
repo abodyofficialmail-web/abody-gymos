@@ -1,5 +1,5 @@
 import { pushKarteReportToTrainerGroup } from "@/lib/dailyKarteGroupSend";
-import { getTrialLineChannelConfigs } from "@/lib/lineTrialChannel";
+import { getTrialLineChannelConfigs, trialChannelKeyFromNotes } from "@/lib/lineTrialChannel";
 import { pushLineTextAsChunks } from "@/lib/lineMessagingPush";
 import { insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
@@ -50,7 +50,8 @@ export async function POST(request: Request) {
   const row = chosen.data as ReservationRow;
   const notes = String(row.notes ?? "");
   const lineUserId = trialLineUserId(notes);
-  if (!notes.includes("created_from=trial_line_ueno") || !lineUserId) {
+  const channelKey = trialChannelKeyFromNotes(notes);
+  if (!channelKey || !lineUserId) {
     return Response.json({ error: "この体験予約は見つかりません。" }, { status: 404 });
   }
   if (String(row.status) === "cancelled") return Response.json({ error: "この希望は取り消されています。" }, { status: 409 });
@@ -74,7 +75,8 @@ export async function POST(request: Request) {
   if (blocked) return Response.json({ error: "この時間は担当トレーナーの別の予約と重なっています。" }, { status: 409 });
 
   const store = await supabase.from("stores").select("id, name").eq("id", row.store_id).maybeSingle();
-  const storeName = String(store.data?.name ?? "上野");
+  const channel = getTrialLineChannelConfigs().find((item) => item.key === channelKey);
+  const storeName = String(store.data?.name ?? channel?.storeName ?? "").trim();
   const name = trialGuestName(row.guest_name);
   const kind = trialKindLabel(noteField(notes, "kind"));
   const phone = noteField(notes, "phone");
@@ -145,6 +147,7 @@ export async function POST(request: Request) {
 
   const customerText = trialConfirmCustomerLine({
     name,
+    storeName,
     startAt: row.start_at,
     endAt: row.end_at,
   });
@@ -157,7 +160,7 @@ export async function POST(request: Request) {
     endAt: row.end_at,
     trainerName,
   });
-  const token = getTrialLineChannelConfigs().find((channel) => channel.key === "trial_ueno")?.token ?? null;
+  const token = channel?.token ?? null;
   const customer = await pushLineTextAsChunks(token, lineUserId, customerText);
   const group = await pushKarteReportToTrainerGroup(groupText);
   return Response.json({ ok: true, customerLine: customer.ok, trainerGroup: group.ok });

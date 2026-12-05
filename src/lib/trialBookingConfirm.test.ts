@@ -47,5 +47,14 @@ describe("trial booking confirm", () => {
     assert.match(group, /【体験予約が確定しました】/);
     assert.match(group, /電話：09066743843/);
     assert.match(group, /担当：山田/);
+    const shinjuku = trialConfirmCustomerLine({
+      name: "テスト",
+      storeName: "新宿",
+      startAt: "2026-12-05T02:30:00.000Z",
+      endAt: "2026-12-05T03:00:00.000Z",
+    });
+    assert.match(shinjuku, /新宿店パーソナルorスタジオ/);
+    assert.match(shinjuku, /興亜第二マンション401/);
+    assert.doesNotMatch(shinjuku, /美容室【EIGHT】/);
   });
 });
