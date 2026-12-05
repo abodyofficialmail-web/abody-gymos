@@ -2,6 +2,9 @@
 const nextConfig = {
   reactStrictMode: true,
   output: "standalone",
+  outputFileTracingIncludes: {
+    "/api/line-rich-menus/sync": ["./line-rich-menus/**/*"],
+  },
   async redirects() {
     return [
       {
