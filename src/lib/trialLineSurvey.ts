@@ -347,12 +347,24 @@ export function isTrialBookingMenuTap(text: string): boolean {
   return normalized.startsWith("初回の無料体験希望ですね");
 }
 
-export function trialBookingMenuMessages(ctx: SurveyLinkContext): LineOutbound[] {
+export function trialBookingMenuText(guestName: string): string {
+  const name = guestName.replace(/[\r\n]/g, "").trim().replace(/さん$/, "") || "お客";
+  return `${name}さん無料体験をご希望いただきありがとうございます😊
+Abodyのひろむです！
+
+下記の予約フォームより、ご希望の日時と体験内容をお選びください！
+
+運動が久しぶりの方や、トレーニングが初めての方でも大丈夫です🔥
+
+ご不明点やご相談がございましたら、お気軽にこちらのLINEにてご連絡くださいませ！`;
+}
+
+export function trialBookingMenuMessages(ctx: SurveyLinkContext, guestName = ""): LineOutbound[] {
   const url = trialBookingUrl({ step: "done", concerns: [], triggers: [], when: "try" }, ctx);
   if (!url) return [];
   const bookingLabel = `${ctx.storeName}店の体験予約`;
   return [
-    textMessage(`${bookingLabel}は、こちらからできます。`),
+    textMessage(trialBookingMenuText(guestName)),
     {
       type: "flex",
       altText: bookingLabel,

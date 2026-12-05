@@ -123,6 +123,19 @@ function detectChannelBySignature(rawBody: string, signature: string | null): De
 
 const TRIAL_SURVEY_PREFIX = "TRIAL:";
 
+async function lineDisplayName(token: string, userId: string): Promise<string> {
+  try {
+    const res = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(userId)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return "";
+    const body = (await res.json()) as { displayName?: string };
+    return String(body.displayName ?? "");
+  } catch {
+    return "";
+  }
+}
+
 function trialSurveyContext(userId: string, channel: TrialLineChannelConfig): SurveyLinkContext {
   return {
     userId,
@@ -428,7 +441,8 @@ export async function POST(request: Request) {
         const text = event.message?.type === "text" ? event.message.text ?? "" : "";
         const surveyCtx = trialSurveyContext(userId, trialChannel);
         if (isTrialBookingMenuTap(text) || postback === "trial-book") {
-          const messages = trialBookingMenuMessages(surveyCtx);
+          const guestName = await lineDisplayName(detected.token, userId);
+          const messages = trialBookingMenuMessages(surveyCtx, guestName);
           if (messages.length) await replyLineMessages(detected.token, replyToken, messages);
           continue;
         }

@@ -11,6 +11,7 @@ import {
   isTrialBookingMenuTap,
   sendsBookingForm,
   trialBookingMenuMessages,
+  trialBookingMenuText,
   trialBookingUrl,
   verifySurveyLink,
   signSurveyLink,
@@ -123,7 +124,9 @@ describe("体験用アンケート", () => {
   it("無料体験予約のメニュー文章には予約フォームを返す", () => {
     assert.equal(isTrialBookingMenuTap("初回の無料体験希望ですね！ 上野店です"), true);
     assert.equal(isTrialBookingMenuTap("こんにちは"), false);
-    const messages = trialBookingMenuMessages(ctx);
+    const messages = trialBookingMenuMessages(ctx, "和");
+    assert.match(trialBookingMenuText("和"), /^和さん無料体験をご希望いただきありがとうございます/);
+    assert.match(trialBookingMenuText("和"), /Abodyのひろむです！/);
     assert.match(JSON.stringify(messages), /予約する/);
     assert.match(JSON.stringify(messages), /trial-booking/);
     assert.match(JSON.stringify(messages), /ch=trial_ueno/);
