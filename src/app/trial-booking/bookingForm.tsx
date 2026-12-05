@@ -147,7 +147,11 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
             <h1>ご希望の日時を3つお選びください</h1>
             <p className="tb-lead">体験内容を選び、第1希望から第3希望まで日時を入れてください。3つとも必須です。</p>
             <div className="tb-kind">
-              <span>体験内容（希望）</span>
+              <div className="tb-kind-head">
+                <span>体験内容（希望）</span>
+                <strong>料金0円</strong>
+              </div>
+              <p className="tb-duration">所要時間、カウンセリング込みで60分</p>
               {KINDS.map((item) => (
                 <label key={item.value} className={kind === item.value ? "is-on" : ""}>
                   <input type="radio" name="kind" checked={kind === item.value} onChange={() => setKind(item.value)} />
@@ -349,7 +353,10 @@ const css = `
 .tb h1 { margin: 6px 0 0; font-size: 22px; line-height: 1.4; font-weight: 800; }
 .tb-lead { margin: 8px 0 0; color: #6d625c; font-size: 13px; line-height: 1.7; }
 .tb-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; padding: 8px; border: 1px solid #f0e4df; border-radius: 12px; background: #fff; }
-.tb-kind > span { flex: 0 0 100%; color: #6d625c; font-size: 11px; font-weight: 700; line-height: 1.35; }
+.tb-kind-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex: 0 0 100%; }
+.tb-kind-head span { color: #6d625c; font-size: 11px; font-weight: 700; line-height: 1.35; }
+.tb-kind-head strong { color: #9d2433; font-size: 13px; font-weight: 800; white-space: nowrap; }
+.tb-duration { flex: 0 0 100%; margin: 0 0 2px; color: #6d625c; font-size: 12px; font-weight: 700; line-height: 1.45; }
 .tb-kind label { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 4px; min-height: 36px; padding: 0 8px; border: 1px solid transparent; border-radius: 999px; color: #4d433e; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tb-kind label.is-on { border-color: #9d2433; color: #9d2433; }
 .tb-kind input { width: 14px; height: 14px; margin: 0; accent-color: #9d2433; }
