@@ -3,7 +3,7 @@ import type { Database } from "@/types/database";
 import { getTrialLineChannelConfigs } from "@/lib/lineTrialChannel";
 import { decodeSurveyState, unansweredQuestionCard } from "@/lib/trialLineSurvey";
 
-const MARK = "system:trial-unanswered-card-20261206";
+const MARK = "system:trial-unanswered-card-20261206-events";
 const ORIGIN = "https://abody-gymos.vercel.app";
 
 function hasAnswered(raw: string): boolean {
@@ -14,24 +14,27 @@ function hasAnswered(raw: string): boolean {
   return Boolean(state.gender);
 }
 
-async function followerIds(token: string): Promise<string[]> {
-  const ids: string[] = [];
-  let start = "";
+async function currentFollowers(supabase: SupabaseClient<Database>, channelKey: string): Promise<string[]> {
+  const latest = new Map<string, { at: string; type: string }>();
+  let from = 0;
   for (;;) {
-    const url = new URL("https://api.line.me/v2/bot/followers/ids");
-    url.searchParams.set("limit", "1000");
-    if (start) url.searchParams.set("start", start);
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    if (!res.ok) {
-      const detail = (await res.text().catch(() => "")).slice(0, 120);
-      throw new Error(`followers ${res.status} ${detail}`);
+    const { data, error } = await supabase
+      .from("line_follow_events")
+      .select("line_user_id,event_type,followed_at")
+      .eq("line_channel_key", channelKey)
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    const rows = data ?? [];
+    for (const row of rows) {
+      const id = String(row.line_user_id);
+      const at = String(row.followed_at);
+      const prev = latest.get(id);
+      if (!prev || at >= prev.at) latest.set(id, { at, type: String(row.event_type) });
     }
-    const body = (await res.json()) as { userIds?: string[]; next?: string };
-    ids.push(...(body.userIds ?? []));
-    if (!body.next) break;
-    start = body.next;
+    if (rows.length < 1000) break;
+    from += 1000;
   }
-  return ids;
+  return [...latest.entries()].filter(([, row]) => row.type === "follow").map(([id]) => id);
 }
 
 async function answeredUserIds(supabase: SupabaseClient<Database>): Promise<Set<string>> {
@@ -106,7 +109,7 @@ async function sendCards(supabase: SupabaseClient<Database>) {
       channelKey: channel.key,
     });
     try {
-      const followers = await followerIds(channel.token);
+      const followers = await currentFollowers(supabase, channel.key);
       const targets = followers.filter((id) => !answered.has(id));
       let sent = 0;
       for (let i = 0; i < targets.length; i += 500) {
