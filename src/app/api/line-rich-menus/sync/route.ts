@@ -43,7 +43,6 @@ export async function GET() {
   }
   }
   for (const channel of Object.keys(LINE_RICH_MENU_CHANNELS) as LineRichMenuChannel[]) {
-    if (!channel.startsWith("trial-")) continue;
     const token = String(process.env[LINE_RICH_MENU_CHANNELS[channel].tokenEnv] ?? "").trim();
     if (!token) continue;
     try {
@@ -53,6 +52,11 @@ export async function GET() {
         const areas = (menu.areas ?? []).map((area) => ({ ...area, action: quietTrialBookingTap(area.action) }));
         const changed = areas.some((area, index) => area.action !== menu.areas[index]?.action);
         if (!changed) continue;
+        if (!channel.startsWith("trial-")) {
+          applied.push({ channel, folder: menu.name, status: "文章あり" });
+          changedCount += 1;
+          continue;
+        }
         const image = await downloadRichMenuImage(token, menu.richMenuId);
         const result = await publishRichMenu(
           token,
@@ -68,7 +72,7 @@ export async function GET() {
         applied.push({ channel, folder: menu.name, status: result.unchanged ? "変更なし" : "タップ文章を消しました" });
         changedCount += 1;
       }
-      if (changedCount === 0) applied.push({ channel, status: `対象なし ${remote.menus.length}` });
+      if (changedCount === 0) applied.push({ channel, status: `対象なし ${remote.menus.length}${remote.defaultId ? " 初期あり" : ""}` });
     } catch (error) {
       applied.push({ channel, folder: "", status: error instanceof Error ? error.message : "反映できませんでした。" });
     }

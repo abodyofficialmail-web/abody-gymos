@@ -69,15 +69,21 @@ export async function listRemoteRichMenus(token: string): Promise<{ menus: Remot
     lineJson(token, "https://api.line.me/v2/bot/richmenu/alias/list").catch(() => ({ aliases: [] })),
     lineJson(token, "https://api.line.me/v2/bot/user/all/richmenu").catch(() => ({})),
   ]);
+  const aliasRows = (aliases as { aliases?: Array<{ richMenuAliasId: string; richMenuId: string }> }).aliases ?? [];
+  const defaultId = String((linked as { richMenuId?: string }).richMenuId ?? "");
   const list = ((menus as { richmenus?: RemoteMenu[] }).richmenus ?? []).map((menu) => ({
     ...menu,
     name: cleanRichMenuName(menu.name),
   }));
-  return {
-    menus: list,
-    aliases: ((aliases as { aliases?: Array<{ richMenuAliasId: string; richMenuId: string }> }).aliases ?? []),
-    defaultId: String((linked as { richMenuId?: string }).richMenuId ?? ""),
-  };
+  const known = new Set(list.map((menu) => menu.richMenuId));
+  const extraIds = [defaultId, ...aliasRows.map((alias) => alias.richMenuId)].filter((id) => id && !known.has(id));
+  for (const id of extraIds) {
+    const menu = (await lineJson(token, `https://api.line.me/v2/bot/richmenu/${id}`)) as RemoteMenu;
+    if (!menu?.richMenuId) continue;
+    list.push({ ...menu, name: cleanRichMenuName(menu.name) });
+    known.add(menu.richMenuId);
+  }
+  return { menus: list, aliases: aliasRows, defaultId };
 }
 
 export async function downloadRichMenuImage(token: string, richMenuId: string): Promise<{ bytes: Buffer; fileName: string }> {
