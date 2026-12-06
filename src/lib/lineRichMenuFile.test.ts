@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { actionSummary, menuFolderName, richMenuCreateBody, validateRichMenu } from "./lineRichMenuFile.ts";
+import { actionSummary, menuFolderName, quietTrialBookingTap, richMenuCreateBody, validateRichMenu } from "./lineRichMenuFile.ts";
 
 const menu = {
   name: "上野",
@@ -36,5 +36,14 @@ describe("line rich menu files", () => {
     assert.equal(validateRichMenu(broken).length > 0, true);
     assert.equal(validateRichMenu(menu).length, 0);
     assert.match(actionSummary(menu.areas[0].action), /立地/);
+  });
+
+  it("turns the trial booking tap into a silent postback", () => {
+    const quiet = quietTrialBookingTap({
+      type: "message",
+      text: "初回の無料体験希望ですね！😊\n新宿店とオンラインどちらご希望でしょうか？",
+    });
+    assert.deepEqual(quiet, { type: "postback", data: "trial-book" });
+    assert.equal(quietTrialBookingTap({ type: "message", text: "立地" }).type, "message");
   });
 });

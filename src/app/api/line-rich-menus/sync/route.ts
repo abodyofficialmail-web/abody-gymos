@@ -1,6 +1,14 @@
 import fs from "fs";
 import path from "path";
-import { LINE_RICH_MENU_CHANNELS, type LineRichMenuChannel, publishRichMenu, type StoredRichMenu } from "@/lib/lineRichMenuRemote";
+import { quietTrialBookingTap } from "@/lib/lineRichMenuFile";
+import {
+  LINE_RICH_MENU_CHANNELS,
+  type LineRichMenuChannel,
+  downloadRichMenuImage,
+  listRemoteRichMenus,
+  publishRichMenu,
+  type StoredRichMenu,
+} from "@/lib/lineRichMenuRemote";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +39,34 @@ export async function GET() {
       } catch (error) {
         applied.push({ channel, folder, status: error instanceof Error ? error.message : "反映できませんでした。" });
       }
+    }
+  }
+  for (const channel of Object.keys(LINE_RICH_MENU_CHANNELS) as LineRichMenuChannel[]) {
+    if (!channel.startsWith("trial-")) continue;
+    const token = String(process.env[LINE_RICH_MENU_CHANNELS[channel].tokenEnv] ?? "").trim();
+    if (!token) continue;
+    try {
+      const remote = await listRemoteRichMenus(token);
+      for (const menu of remote.menus) {
+        const areas = (menu.areas ?? []).map((area) => ({ ...area, action: quietTrialBookingTap(area.action) }));
+        const changed = areas.some((area, index) => area.action !== menu.areas[index]?.action);
+        if (!changed) continue;
+        const image = await downloadRichMenuImage(token, menu.richMenuId);
+        const result = await publishRichMenu(
+          token,
+          {
+            ...menu,
+            areas,
+            image: image.fileName,
+            aliases: remote.aliases.filter((alias) => alias.richMenuId === menu.richMenuId).map((alias) => alias.richMenuAliasId),
+            isDefault: menu.richMenuId === remote.defaultId,
+          },
+          image.bytes
+        );
+        applied.push({ channel, folder: menu.name, status: result.unchanged ? "変更なし" : "タップ文章を消しました" });
+      }
+    } catch (error) {
+      applied.push({ channel, folder: "", status: error instanceof Error ? error.message : "反映できませんでした。" });
     }
   }
   return Response.json({ ok: true, applied });

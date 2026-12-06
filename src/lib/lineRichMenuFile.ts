@@ -77,6 +77,14 @@ export function validateRichMenu(menu: MenuLike): string[] {
   return errors;
 }
 
+/** 無料体験予約のタップ文章はトークに出さず、予約フォームだけ返す。 */
+export function quietTrialBookingTap<T extends { type?: string; text?: string }>(action: T): T | { type: "postback"; data: "trial-book" } {
+  if (action?.type !== "message") return action;
+  const normalized = String(action.text ?? "").normalize("NFKC").replace(/[\s\u3000]+/g, "");
+  if (!normalized.startsWith("初回の無料体験希望ですね")) return action;
+  return { type: "postback", data: "trial-book" };
+}
+
 export function actionSummary(action: { type?: string; text?: string; uri?: string; data?: string; richMenuAliasId?: string } | undefined): string {
   const type = String(action?.type ?? "");
   if (type === "message") return `メッセージ「${action?.text ?? ""}」`;
