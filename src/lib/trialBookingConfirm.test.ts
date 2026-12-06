@@ -58,5 +58,15 @@ describe("trial booking confirm", () => {
     assert.match(shinjuku, /📍住所\n東京都新宿区西新宿7-22-39興亜第二マンション401/);
     assert.match(shinjuku, /マイバスケットの裏の奥のマンションです！ドアから奥進んでもらいますとエレベーターございますので4階401号室までお越しください！$/);
     assert.doesNotMatch(shinjuku, /美容室【EIGHT】/);
+    const sakuragicho = trialConfirmCustomerLine({
+      name: "テスト",
+      storeName: "桜木町",
+      startAt: "2026-12-05T02:30:00.000Z",
+      endAt: "2026-12-05T03:00:00.000Z",
+    });
+    assert.match(sakuragicho, /桜木町店パーソナルorスタジオ/);
+    assert.match(sakuragicho, /Abodyのひろむです/);
+    assert.match(sakuragicho, /📍住所\n神奈川県横浜市中区野毛町2丁目59-4 パストラル野毛マリヤ201\n（JR桜木町駅徒歩4分）\n蕎麦屋の左側奥のエレベーターから2階に上がって奥の部屋がエーボディのジムになります！$/);
+    assert.doesNotMatch(sakuragicho, /美容室【EIGHT】/);
   });
 });
