@@ -104,7 +104,7 @@ function trialConfirmCustomerLineForStore(name: string, when: string, storeName:
     "",
     "当日のトレーニング楽しみにお待ちしております！",
   ];
-  if (address) lines.push("", "住所", address);
+  if (address) lines.push("", storeName === "新宿" ? "📍住所" : "住所", address);
   return lines.join("\n");
 }
 

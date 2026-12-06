@@ -54,7 +54,9 @@ describe("trial booking confirm", () => {
       endAt: "2026-12-05T03:00:00.000Z",
     });
     assert.match(shinjuku, /新宿店パーソナルorスタジオ/);
-    assert.match(shinjuku, /興亜第二マンション401/);
+    assert.match(shinjuku, /Abodyのひろむです/);
+    assert.match(shinjuku, /📍住所\n東京都新宿区西新宿7-22-39興亜第二マンション401/);
+    assert.match(shinjuku, /マイバスケットの裏の奥のマンションです！ドアから奥進んでもらいますとエレベーターございますので4階401号室までお越しください！$/);
     assert.doesNotMatch(shinjuku, /美容室【EIGHT】/);
   });
 });
