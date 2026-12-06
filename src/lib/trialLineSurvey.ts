@@ -342,6 +342,24 @@ export function trialBookingUrl(state: TrialSurveyState, ctx: SurveyLinkContext)
   return `${ctx.origin}/trial-booking?${params}`;
 }
 
+/** リッチメニュー右下「お得なキャンペーン」が送る文章。 */
+export function isTrialCampaignMenuTap(text: string): boolean {
+  const normalized = text.normalize("NFKC").replace(/[\s\u3000]+/g, "");
+  return normalized.startsWith("\\上野店・新宿店限定") || normalized.startsWith("上野店・新宿店限定") || normalized === "お得なキャンペーン";
+}
+
+export function trialCampaignMenuMessages(ctx: SurveyLinkContext): LineOutbound[] {
+  return [
+    textMessage(`＼上野店・新宿店限定！／
+12月10日まで
+
+通い放題プランは、30分も60分も2ヶ月分の会費が半額です。
+
+ボディメイクフォーム`),
+    questionCard(emptyTrialSurveyState(), ctx),
+  ];
+}
+
 /** リッチメニューC「無料体験予約」が送る文章。 */
 export function isTrialBookingMenuTap(text: string): boolean {
   const normalized = text.normalize("NFKC").replace(/[\s\u3000]+/g, "");

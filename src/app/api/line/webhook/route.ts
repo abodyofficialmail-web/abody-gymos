@@ -13,8 +13,10 @@ import {
   decodeSurveyState,
   encodeSurveyState,
   isTrialBookingMenuTap,
+  isTrialCampaignMenuTap,
   openingSurveyMessages,
   trialBookingMenuMessages,
+  trialCampaignMenuMessages,
   type LineOutbound,
   type SurveyLinkContext,
   type TrialSurveyState,
@@ -440,6 +442,12 @@ export async function POST(request: Request) {
         const postback = event.postback?.data ?? "";
         const text = event.message?.type === "text" ? event.message.text ?? "" : "";
         const surveyCtx = trialSurveyContext(userId, trialChannel);
+        if (isTrialCampaignMenuTap(text) || postback === "trial-campaign") {
+          const state: TrialSurveyState = { step: "gender", concerns: [], triggers: [] };
+          await saveTrialSurveyState(supabase, userId, state);
+          await replyLineMessages(detected.token, replyToken, trialCampaignMenuMessages(surveyCtx));
+          continue;
+        }
         if (isTrialBookingMenuTap(text) || postback === "trial-book") {
           const guestName = await lineDisplayName(detected.token, userId);
           const messages = trialBookingMenuMessages(surveyCtx, guestName);

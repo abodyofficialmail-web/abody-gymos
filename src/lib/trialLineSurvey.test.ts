@@ -9,6 +9,8 @@ import {
   encodeSurveyState,
   postbackData,
   isTrialBookingMenuTap,
+  isTrialCampaignMenuTap,
+  trialCampaignMenuMessages,
   sendsBookingForm,
   trialBookingMenuMessages,
   trialBookingMenuText,
@@ -140,5 +142,17 @@ describe("体験用アンケート", () => {
     const sakuragicho = { ...ctx, storeName: "桜木町", channelKey: "trial_sakuragicho" as const };
     const sakuragichoMessages = trialBookingMenuMessages(sakuragicho, "和");
     assert.match(JSON.stringify(sakuragichoMessages), /Abodyのたけはるです！/);
+  });
+
+  it("お得なキャンペーンのメニューは、キャンペーンとボディメイクフォームの1問目を返す", () => {
+    assert.equal(isTrialCampaignMenuTap("＼上野店・新宿店限定！／12月10日まで通い放題"), true);
+    assert.equal(isTrialCampaignMenuTap("お得なキャンペーン"), true);
+    assert.equal(isTrialCampaignMenuTap("初回の無料体験希望ですね"), false);
+    const messages = trialCampaignMenuMessages(ctx);
+    assert.match(String(messages[0]?.text), /通い放題プランは、30分も60分も2ヶ月分の会費が半額です。/);
+    assert.match(String(messages[0]?.text), /ボディメイクフォーム/);
+    assert.match(JSON.stringify(messages[1]), /性別を教えてください/);
+    assert.match(JSON.stringify(messages[1]), /男性/);
+    assert.match(JSON.stringify(messages[1]), /女性/);
   });
 });
