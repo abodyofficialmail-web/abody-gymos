@@ -65,7 +65,8 @@ describe("trial booking confirm", () => {
       endAt: "2026-12-05T03:00:00.000Z",
     });
     assert.match(sakuragicho, /桜木町店パーソナルorスタジオ/);
-    assert.match(sakuragicho, /Abodyのひろむです/);
+    assert.match(sakuragicho, /Abodyのたけはるです/);
+    assert.doesNotMatch(sakuragicho, /ひろむ/);
     assert.match(sakuragicho, /📍住所\n神奈川県横浜市中区野毛町2丁目59-4 パストラル野毛マリヤ201\n（JR桜木町駅徒歩4分）\n蕎麦屋の左側奥のエレベーターから2階に上がって奥の部屋がエーボディのジムになります！$/);
     assert.doesNotMatch(sakuragicho, /美容室【EIGHT】/);
   });

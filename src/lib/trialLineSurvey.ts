@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import type { TrialLineChannelKey } from "./lineTrialChannel";
+import { trialLineHostName } from "./trialBookingConfirm";
 
 export type TrialGender = "m" | "f";
 export type TrialExp = "0" | "1" | "2";
@@ -352,10 +353,10 @@ export function isTrialBookingMenuTap(text: string): boolean {
   return normalized.startsWith("初回の無料体験希望ですね");
 }
 
-export function trialBookingMenuText(guestName: string): string {
+export function trialBookingMenuText(guestName: string, storeName = ""): string {
   const name = guestName.replace(/[\r\n]/g, "").trim().replace(/さん$/, "") || "お客";
   return `${name}さん無料体験をご希望いただきありがとうございます😊
-Abodyのひろむです！
+Abodyの${trialLineHostName(storeName)}です！
 
 下記の予約フォームより、ご希望の日時と体験内容をお選びください！
 
@@ -393,7 +394,7 @@ export function trialBookingFormCard(storeName: string, url: string): LineOutbou
 export function trialBookingMenuMessages(ctx: SurveyLinkContext, guestName = ""): LineOutbound[] {
   const url = trialBookingUrl({ step: "done", concerns: [], triggers: [], when: "try" }, ctx);
   if (!url) return [];
-  return [textMessage(trialBookingMenuText(guestName)), trialBookingFormCard(ctx.storeName, url)];
+  return [textMessage(trialBookingMenuText(guestName, ctx.storeName)), trialBookingFormCard(ctx.storeName, url)];
 }
 
 function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutbound[] {

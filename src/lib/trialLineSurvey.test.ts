@@ -146,6 +146,10 @@ describe("体験用アンケート", () => {
     const shinjuku = { ...ctx, storeName: "新宿", channelKey: "trial_shinjuku" as const };
     const shinjukuMessages = trialBookingMenuMessages(shinjuku);
     assert.match(JSON.stringify(shinjukuMessages), /新宿店 無料体験予約/);
+    assert.match(JSON.stringify(shinjukuMessages), /Abodyのひろむです！/);
     assert.match(JSON.stringify(shinjukuMessages), /ch=trial_shinjuku/);
+    const sakuragicho = { ...ctx, storeName: "桜木町", channelKey: "trial_sakuragicho" as const };
+    const sakuragichoMessages = trialBookingMenuMessages(sakuragicho, "和");
+    assert.match(JSON.stringify(sakuragichoMessages), /Abodyのたけはるです！/);
   });
 });

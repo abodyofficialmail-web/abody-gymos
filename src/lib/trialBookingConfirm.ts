@@ -35,6 +35,10 @@ export function trialStoreLabel(storeName: string): string {
   return text.endsWith("店") ? text : `${text}店`;
 }
 
+export function trialLineHostName(storeName: string): string {
+  return storeName.trim() === "桜木町" ? "たけはる" : "ひろむ";
+}
+
 export function trialSlotLabel(startAt: string, endAt: string): string {
   const start = DateTime.fromISO(startAt, { setZone: true }).setZone(TZ);
   const end = DateTime.fromISO(endAt, { setZone: true }).setZone(TZ);
@@ -88,7 +92,7 @@ function trialConfirmCustomerLineForStore(name: string, when: string, storeName:
     `${name}様`,
     "この度は初回体験トレーニングのご予約ありがとうございます。",
     "",
-    "Abodyのひろむです☺️",
+    `Abodyの${trialLineHostName(storeName)}です☺️`,
     "",
     "詳細を送らせていただきますのでご確認をお願いいたします。",
     "",
