@@ -69,5 +69,15 @@ describe("trial booking confirm", () => {
     assert.doesNotMatch(sakuragicho, /ひろむ/);
     assert.match(sakuragicho, /📍住所\n神奈川県横浜市中区野毛町2丁目59-4 パストラル野毛マリヤ201\n（JR桜木町駅徒歩4分）\n蕎麦屋の左側奥のエレベーターから2階に上がって奥の部屋がエーボディのジムになります！$/);
     assert.doesNotMatch(sakuragicho, /美容室【EIGHT】/);
+    const ebisu = trialConfirmCustomerLine({
+      name: "テスト",
+      storeName: "恵比寿",
+      startAt: "2026-12-05T02:30:00.000Z",
+      endAt: "2026-12-05T03:00:00.000Z",
+    });
+    assert.match(ebisu, /恵比寿店パーソナルorスタジオ/);
+    assert.match(ebisu, /Abodyのひろむです/);
+    assert.match(ebisu, /📍住所\n\n〒150-0022\n東京都渋谷区恵比寿南1-14-9\nアルティｕｎ 304\n\n⚠️Googleマップに出てくる住所と異なりますので上記の住所までお越しください。$/);
+    assert.doesNotMatch(ebisu, /美容室【EIGHT】/);
   });
 });

@@ -108,7 +108,7 @@ function trialConfirmCustomerLineForStore(name: string, when: string, storeName:
     "",
     "当日のトレーニング楽しみにお待ちしております！",
   ];
-  const addressLabel = storeName === "新宿" || storeName === "桜木町" ? "📍住所" : "住所";
+  const addressLabel = storeName === "新宿" || storeName === "桜木町" || storeName === "恵比寿" ? "📍住所" : "住所";
   if (address) lines.push("", addressLabel, address);
   return lines.join("\n");
 }
