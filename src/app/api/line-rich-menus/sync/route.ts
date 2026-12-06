@@ -16,9 +16,9 @@ export const maxDuration = 60;
 
 /** リポジトリに置いたリッチメニューを、本番のトークンでLINEへ載せる。 */
 export async function GET() {
-  const root = path.join(process.cwd(), "line-rich-menus");
-  if (!fs.existsSync(root)) return Response.json({ ok: true, applied: [] });
   const applied = [];
+  const root = path.join(process.cwd(), "line-rich-menus");
+  if (fs.existsSync(root)) {
   for (const channel of fs.readdirSync(root)) {
     if (!(channel in LINE_RICH_MENU_CHANNELS)) continue;
     const key = channel as LineRichMenuChannel;
@@ -41,12 +41,14 @@ export async function GET() {
       }
     }
   }
+  }
   for (const channel of Object.keys(LINE_RICH_MENU_CHANNELS) as LineRichMenuChannel[]) {
     if (!channel.startsWith("trial-")) continue;
     const token = String(process.env[LINE_RICH_MENU_CHANNELS[channel].tokenEnv] ?? "").trim();
     if (!token) continue;
     try {
       const remote = await listRemoteRichMenus(token);
+      let changedCount = 0;
       for (const menu of remote.menus) {
         const areas = (menu.areas ?? []).map((area) => ({ ...area, action: quietTrialBookingTap(area.action) }));
         const changed = areas.some((area, index) => area.action !== menu.areas[index]?.action);
@@ -64,7 +66,9 @@ export async function GET() {
           image.bytes
         );
         applied.push({ channel, folder: menu.name, status: result.unchanged ? "変更なし" : "タップ文章を消しました" });
+        changedCount += 1;
       }
+      if (changedCount === 0) applied.push({ channel, status: `対象なし ${remote.menus.length}` });
     } catch (error) {
       applied.push({ channel, folder: "", status: error instanceof Error ? error.message : "反映できませんでした。" });
     }
