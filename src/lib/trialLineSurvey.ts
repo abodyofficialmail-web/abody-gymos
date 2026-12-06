@@ -118,16 +118,14 @@ export function decodeSurveyState(raw: string): TrialSurveyState | null {
 
 export function openingSurveyMessages(ctx: SurveyLinkContext): LineOutbound[] {
   return [
-    textMessage(
-      [
-        `友だち追加ありがとうございます。${ctx.storeName}店です。`,
-        "",
-        "いきなり質問が始まるとびっくりすると思うので、先にお伝えします。",
-        "体験のご案内の前に、6つだけ聞かせてください。むずかしいことは聞かないので、ボタンを押すだけで大丈夫です。",
-      ].join("\n")
-    ),
+    textMessage(`友だち追加ありがとうございます。${ctx.storeName}店です。\n体験のご案内の前に、6つだけ聞かせてください。`),
     questionCard(emptyTrialSurveyState(), ctx),
   ];
+}
+
+/** すでに友だちの人へ、未回答の1問目だけをカードで出す。 */
+export function unansweredQuestionCard(ctx: SurveyLinkContext): LineOutbound {
+  return questionCard(emptyTrialSurveyState(), ctx);
 }
 
 export function applySurveyPostback(

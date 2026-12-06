@@ -83,6 +83,10 @@
     {
       "path": "/api/cron/midnight-unlimited-plan",
       "schedule": "0 15-17 30 11 *"
+    },
+    {
+      "path": "/api/cron/trial-unanswered-card",
+      "schedule": "* * * * *"
     }
   ]
 }
