@@ -9,7 +9,6 @@ import {
   encodeSurveyState,
   postbackData,
   isTrialBookingMenuTap,
-  unansweredQuestionCard,
   sendsBookingForm,
   trialBookingMenuMessages,
   trialBookingMenuText,
@@ -34,16 +33,6 @@ function stateAfter(encoded: string, action: string, value: string): TrialSurvey
 }
 
 describe("体験用アンケート", () => {
-  it("未回答の既存友だちには、1問目のカードだけを出す", () => {
-    const card = JSON.stringify(unansweredQuestionCard(ctx));
-    assert.match(card, /性別を教えてください/);
-    assert.match(card, /"type":"flex"/);
-    assert.doesNotMatch(card, /友だち追加ありがとうございます/);
-    const started = applySurveyPostback("s=gender", "pick", "f", ctx);
-    assert.ok(started);
-    assert.doesNotMatch(JSON.stringify(started.messages), /性別を教えてください/);
-  });
-
   it("性別の次に運動経験を聞き、女性の悩みは筋力アップと出る", () => {
     const gender = stateAfter("s=gender", "pick", "f");
     assert.equal(gender.step, "exp");

@@ -124,11 +124,6 @@ export function openingSurveyMessages(ctx: SurveyLinkContext): LineOutbound[] {
   ];
 }
 
-/** すでに友だちの人へ、未回答の1問目だけをカードで出す。 */
-export function unansweredQuestionCard(ctx: SurveyLinkContext): LineOutbound {
-  return questionCard(emptyTrialSurveyState(), ctx);
-}
-
 export function applySurveyPostback(
   encoded: string,
   action: string,
