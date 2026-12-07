@@ -77,6 +77,24 @@ export function trialLineChannelByKey(raw: unknown): TrialLineChannelConfig | nu
   return configs.find((channel) => channel.key === key) ?? null;
 }
 
+const TRIAL_IG_SLUGS: Record<string, TrialLineChannelKey> = {
+  ebisu: "trial_ebisu",
+  ueno: "trial_ueno",
+  sakuragicho: "trial_sakuragicho",
+  shinjuku: "trial_shinjuku",
+  fukuoka: "trial_fukuoka",
+};
+
+/** インスタのストーリーに貼る、店舗ごとの公開リンク。 */
+export function trialIgStore(raw: unknown): { slug: string; key: TrialLineChannelKey; storeName: string } | null {
+  const slug = String(raw ?? "").trim();
+  const key = TRIAL_IG_SLUGS[slug];
+  if (!key) return null;
+  const storeName = TRIAL_LINE_CHANNEL_DEFS.find((channel) => channel.key === key)?.storeName ?? "";
+  if (!storeName) return null;
+  return { slug, key, storeName };
+}
+
 export function trialLineSourceTag(key: TrialLineChannelKey): string {
   return `trial_line_${key.slice("trial_".length)}`;
 }

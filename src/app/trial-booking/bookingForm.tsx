@@ -43,7 +43,16 @@ function kindLabel(kind: Kind) {
   return KINDS.find((item) => item.value === kind)?.label ?? "";
 }
 
-export function BookingForm(props: { userId: string; encoded: string; sig: string; channelKey: string; storeName: string }) {
+export function BookingForm(props: {
+  userId: string;
+  encoded: string;
+  sig: string;
+  channelKey: string;
+  storeName: string;
+  contact?: "line" | "phone";
+  storeSlug?: string;
+}) {
+  const byPhone = props.contact === "phone";
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [kind, setKind] = useState<Kind>("training");
   const [choices, setChoices] = useState<Choice[]>(emptyChoices);
@@ -94,8 +103,8 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
       return;
     }
     const phoneDigits = phone.replace(/[^\d]/g, "");
-    if (phone.trim() && (phoneDigits.length < 10 || phoneDigits.length > 13)) {
-      setError("電話番号を確認してください。");
+    if (byPhone ? phoneDigits.length < 10 || phoneDigits.length > 13 : phone.trim() && (phoneDigits.length < 10 || phoneDigits.length > 13)) {
+      setError(byPhone ? "電話番号を入力してください。" : "電話番号を確認してください。");
       return;
     }
     setSending(true);
@@ -103,16 +112,11 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
       const res = await fetch("/api/trial-booking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          u: props.userId,
-          s: props.encoded,
-          sig: props.sig,
-          ch: props.channelKey,
-          name: trimmed,
-          phone: phone.trim(),
-          kind,
-          choices,
-        }),
+        body: JSON.stringify(
+          byPhone
+            ? { from: "ig", store: props.storeSlug, name: trimmed, phone: phone.trim(), kind, choices }
+            : { u: props.userId, s: props.encoded, sig: props.sig, ch: props.channelKey, name: trimmed, phone: phone.trim(), kind, choices }
+        ),
       });
       const body = (await res.json().catch(() => null)) as { error?: string; choices?: string[] } | null;
       if (!res.ok) {
@@ -193,9 +197,19 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
               <ArrowIcon />
             </button>
             <p className="tb-note">
-              ※ 送信後、スタッフよりLINEにて
-              <br />
-              予約確定のご連絡をいたします。
+              {byPhone ? (
+                <>
+                  ※ 送信後、スタッフよりお電話にて
+                  <br />
+                  予約確定のご連絡をいたします。
+                </>
+              ) : (
+                <>
+                  ※ 送信後、スタッフよりLINEにて
+                  <br />
+                  予約確定のご連絡をいたします。
+                </>
+              )}
             </p>
           </section>
         ) : null}
@@ -209,7 +223,7 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
               <input value={name} onChange={(event) => setName(event.target.value)} maxLength={40} placeholder="山田 花子" />
             </label>
             <label className="tb-text">
-              電話番号
+              {byPhone ? "電話番号（必須）" : "電話番号"}
               <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" maxLength={20} placeholder="09012345678" />
             </label>
             {error ? <p className="tb-error">{error}</p> : null}
@@ -226,7 +240,11 @@ export function BookingForm(props: { userId: string; encoded: string; sig: strin
           <section className="tb-body">
             <p className="tb-step">STEP 3 / 3</p>
             <h1>送信完了</h1>
-            <p className="tb-lead">ご希望を受け付けました。スタッフよりLINEにて、予約確定のご連絡をいたします。</p>
+            <p className="tb-lead">
+              {byPhone
+                ? "ご希望を受け付けました。スタッフよりお電話にて、予約確定のご連絡をいたします。"
+                : "ご希望を受け付けました。スタッフよりLINEにて、予約確定のご連絡をいたします。"}
+            </p>
             <ul className="tb-done">
               <li>
                 <span>体験内容</span>

@@ -9,7 +9,7 @@ import {
   trialConfirmCustomerLine,
   trialConfirmTrainerGroupLine,
 } from "@/lib/trialBookingConfirm";
-import { trialGuestName, trialKindLabel, trialLineUserId } from "@/lib/trialBookingInbox";
+import { trialGuestName, trialIgBookingId, trialKindLabel, trialLineUserId } from "@/lib/trialBookingInbox";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -50,8 +50,10 @@ export async function POST(request: Request) {
   const row = chosen.data as ReservationRow;
   const notes = String(row.notes ?? "");
   const lineUserId = trialLineUserId(notes);
+  const igId = trialIgBookingId(notes);
+  const personId = igId || lineUserId;
   const channelKey = trialChannelKeyFromNotes(notes);
-  if (!channelKey || !lineUserId) {
+  if (!channelKey || !personId) {
     return Response.json({ error: "この体験予約は見つかりません。" }, { status: 404 });
   }
   if (String(row.status) === "cancelled") return Response.json({ error: "この希望は取り消されています。" }, { status: 409 });
@@ -94,9 +96,9 @@ export async function POST(request: Request) {
   const siblings = await supabase
     .from("reservations")
     .select("id, notes, status, blocks_capacity")
-    .ilike("notes", `*line=${lineUserId}*`)
+    .ilike("notes", igId ? `*ig=${igId}*` : `*line=${lineUserId}*`)
     .neq("status", "cancelled");
-  const releaseIds = siblings.error ? [] : rowsToRelease(siblings.data ?? [], reservationId, lineUserId);
+  const releaseIds = siblings.error ? [] : rowsToRelease(siblings.data ?? [], reservationId, personId);
   if (siblings.error) {
     await restoreChoice(supabase, reservationId, row.guest_name);
     return Response.json({ error: "ほかの希望を確認できませんでした。" }, { status: 500 });
@@ -161,9 +163,14 @@ export async function POST(request: Request) {
     trainerName,
   });
   const token = channel?.token ?? null;
-  const customer = await pushLineTextAsChunks(token, lineUserId, customerText);
+  const customer = lineUserId ? await pushLineTextAsChunks(token, lineUserId, customerText) : null;
   const group = await pushKarteReportToTrainerGroup(groupText);
-  return Response.json({ ok: true, customerLine: customer.ok, trainerGroup: group.ok });
+  return Response.json({
+    ok: true,
+    customerLine: customer ? customer.ok : null,
+    trainerGroup: group.ok,
+    contact: lineUserId ? "line" : "phone",
+  });
 }
 
 async function restoreChoice(

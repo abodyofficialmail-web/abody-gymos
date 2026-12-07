@@ -63,7 +63,7 @@ export default async function TrialBookingsPage() {
         <section className="rounded-2xl bg-white p-5 shadow-sm">
           <h2 className="text-base font-bold text-slate-900">LINEから届いた体験予約</h2>
           <p className="mt-1 text-sm leading-6 text-slate-600">
-            希望の日時と担当を選んで確定すると、その枠を押さえて、お客様のLINEとトレーナーグループへ送ります。
+            希望の日時と担当を選んで確定すると、その枠を押さえます。LINEからの予約はお客様のLINEとトレーナーグループへ送り、インスタからの予約は電話番号で連絡します。
           </p>
           <a href="/admin/dashboard/trial-bookings" className="mt-3 inline-flex text-sm font-bold text-slate-700 underline">
             最新の状態にする
@@ -77,7 +77,10 @@ export default async function TrialBookingsPage() {
           <article key={card.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">{card.name}</h3>
+                <h3 className="text-lg font-bold text-slate-900">
+                  {card.name}
+                  {card.via === "instagram" ? <span className="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-900">インスタ</span> : null}
+                </h3>
                 <p className="mt-1 text-sm text-slate-600">
                   {card.phone || "電話番号なし"}　{card.kind}
                 </p>
@@ -104,7 +107,7 @@ export default async function TrialBookingsPage() {
               {card.storeName}店　受付 {card.receivedLabel}
               {card.trainerName ? `　担当 ${card.trainerName}` : ""}
             </p>
-            {card.held ? null : <TrialBookingConfirmForm choices={card.choices} trainers={trainers} />}
+            {card.held ? null : <TrialBookingConfirmForm choices={card.choices} trainers={trainers} contact={card.via === "instagram" ? "phone" : "line"} />}
           </article>
         ))}
       </div>

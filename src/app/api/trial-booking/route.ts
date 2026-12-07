@@ -1,5 +1,6 @@
+import { randomUUID } from "crypto";
 import { DateTime } from "luxon";
-import { trialLineChannelByKey, trialLineSourceTag } from "@/lib/lineTrialChannel";
+import { trialIgStore, trialLineChannelByKey, trialLineSourceTag } from "@/lib/lineTrialChannel";
 import { insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { trialBookingReceiptLine } from "@/lib/trialBookingReceipt";
@@ -18,20 +19,25 @@ export async function POST(request: Request) {
     s?: string;
     sig?: string;
     ch?: string;
+    from?: string;
+    store?: string;
     name?: string;
     phone?: string;
     kind?: string;
     choices?: ChoiceInput[];
   } | null;
+  const fromInstagram = body?.from === "ig";
+  const igStore = fromInstagram ? trialIgStore(body?.store) : null;
   const userId = String(body?.u ?? "");
   const encoded = String(body?.s ?? "");
   const sig = String(body?.sig ?? "");
-  const channel = trialLineChannelByKey(body?.ch);
+  const channel = fromInstagram ? trialLineChannelByKey(igStore?.key) : trialLineChannelByKey(body?.ch);
   const secret = channel?.secret ?? "";
   const state = decodeSurveyState(encoded);
-  if (!channel || !verifySurveyLink(userId, encoded, sig, secret) || !state || !sendsBookingForm(state.when)) {
+  if (!channel || (fromInstagram ? !igStore : !verifySurveyLink(userId, encoded, sig, secret) || !state || !sendsBookingForm(state.when))) {
     return Response.json({ error: "無効なリンクです。" }, { status: 400 });
   }
+  const igId = fromInstagram ? randomUUID() : "";
 
   const name = String(body?.name ?? "").trim().slice(0, 40);
   const phone = String(body?.phone ?? "").trim().replace(/[^\d]/g, "").slice(0, 13);
@@ -41,7 +47,7 @@ export async function POST(request: Request) {
   if (!name || !kindText || parsed.length !== 3 || parsed.some((choice) => !choice)) {
     return Response.json({ error: "お名前、体験内容、第1希望から第3希望までの日時を確認してください。" }, { status: 400 });
   }
-  if (String(body?.phone ?? "").trim() && phone.length < 10) {
+  if (fromInstagram ? phone.length < 10 || phone.length > 13 : String(body?.phone ?? "").trim() && phone.length < 10) {
     return Response.json({ error: "電話番号を確認してください。" }, { status: 400 });
   }
   const choices = parsed as NonNullable<(typeof parsed)[number]>[];
@@ -55,16 +61,6 @@ export async function POST(request: Request) {
   }
 
   const labels = choices.map((choice, index) => `第${index + 1}希望 ${choice.label}`);
-  const receipt = trialBookingReceiptLine({
-    name,
-    storeName: channel.storeName,
-    kindText,
-    choices: [
-      choices[0].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
-      choices[1].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
-      choices[2].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
-    ],
-  });
   const choiceStamp = choices.map((choice) => choice.start.toUTC().toISO()).join(",");
   let supabase: ReturnType<typeof createSupabaseServiceClient>;
   try {
@@ -76,6 +72,7 @@ export async function POST(request: Request) {
   if (storeErr || !store) return Response.json({ error: `${channel.storeName}店を読み込めませんでした。` }, { status: 500 });
 
   // reservation_status に requested は無い。枠を押さえない confirmed で候補を残す。
+  if (!fromInstagram) {
   const prior = await supabase
     .from("reservations")
     .select("id, notes, blocks_capacity")
@@ -96,6 +93,7 @@ export async function POST(request: Request) {
     const removed = await supabase.from("reservations").delete().in("id", priorIds);
     if (removed.error) return Response.json({ error: "前の候補を更新できませんでした。" }, { status: 500 });
   }
+  }
 
   const created: string[] = [];
   for (const [index, choice] of choices.entries()) {
@@ -111,7 +109,7 @@ export async function POST(request: Request) {
         end_at: choice.end.toUTC().toISO()!,
         session_type: "store",
         status: "confirmed",
-        notes: `created_from=${trialLineSourceTag(channel.key)}|line=${userId}|rank=${index + 1}|kind=${kind}|phone=${phone}|choices=${choiceStamp}`,
+        notes: `created_from=${trialLineSourceTag(channel.key)}|${fromInstagram ? `ig=${igId}` : `line=${userId}`}|rank=${index + 1}|kind=${kind}|phone=${phone}|choices=${choiceStamp}`,
       })
       .select("id")
       .single();
@@ -143,7 +141,17 @@ export async function POST(request: Request) {
     }
   }
 
-  if (channel.token) {
+  if (!fromInstagram && channel.token) {
+    const receipt = trialBookingReceiptLine({
+      name,
+      storeName: channel.storeName,
+      kindText,
+      choices: [
+        choices[0].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
+        choices[1].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
+        choices[2].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
+      ],
+    });
     await fetch("https://api.line.me/v2/bot/message/push", {
       method: "POST",
       headers: { Authorization: `Bearer ${channel.token}`, "Content-Type": "application/json" },

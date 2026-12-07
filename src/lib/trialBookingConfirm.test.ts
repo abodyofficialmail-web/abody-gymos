@@ -22,6 +22,19 @@ describe("trial booking confirm", () => {
     assert.deepEqual(ids, ["b"]);
   });
 
+  it("releases only the other preferences from the same Instagram booking", () => {
+    const ids = rowsToRelease(
+      [
+        { id: "a", status: "confirmed", blocks_capacity: false, notes: "created_from=trial_line_shinjuku|ig=one|rank=1" },
+        { id: "b", status: "confirmed", blocks_capacity: false, notes: "created_from=trial_line_shinjuku|ig=one|rank=2" },
+        { id: "c", status: "confirmed", blocks_capacity: false, notes: "created_from=trial_line_shinjuku|ig=two|rank=1" },
+      ],
+      "a",
+      "one"
+    );
+    assert.deepEqual(ids, ["b"]);
+  });
+
   it("writes the confirmed time for the customer and the trainer group", () => {
     const slot = trialSlotLabel("2026-12-05T02:30:00.000Z", "2026-12-05T03:00:00.000Z");
     assert.equal(slot, "12月5日（土） 11:30〜12:00");

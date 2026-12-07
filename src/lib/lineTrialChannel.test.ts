@@ -4,6 +4,7 @@ import {
   countsAsMemberLineFollow,
   isTrialLineChannelKey,
   trialChannelKeyFromNotes,
+  trialIgStore,
   trialLineSourceTag,
 } from "./lineTrialChannel.ts";
 
@@ -22,6 +23,16 @@ describe("体験用LINEチャネル", () => {
     assert.equal(trialLineSourceTag("trial_shinjuku"), "trial_line_shinjuku");
     assert.equal(trialChannelKeyFromNotes("created_from=trial_line_ueno|line=U1|rank=1"), "trial_ueno");
     assert.equal(trialChannelKeyFromNotes("created_from=trial_line_fukuoka|line=U1"), "trial_fukuoka");
+    assert.equal(trialChannelKeyFromNotes("created_from=trial_line_shinjuku|ig=abc|rank=1"), "trial_shinjuku");
     assert.equal(trialChannelKeyFromNotes("created_from=member"), null);
+  });
+
+  it("インスタ用の公開リンクは5店舗だけを受ける", () => {
+    assert.deepEqual(
+      ["ebisu", "ueno", "sakuragicho", "shinjuku", "fukuoka"].map((slug) => trialIgStore(slug)?.storeName),
+      ["恵比寿", "上野", "桜木町", "新宿", "福岡"]
+    );
+    assert.equal(trialIgStore("trial_shinjuku"), null);
+    assert.equal(trialIgStore(""), null);
   });
 });

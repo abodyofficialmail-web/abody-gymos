@@ -37,6 +37,7 @@ export type TrialBookingCard = {
   kind: string;
   storeName: string;
   trainerName: string;
+  via: "line" | "instagram";
   receivedLabel: string;
   receivedAt: string;
   held: boolean;
@@ -57,6 +58,10 @@ export function trialLineUserId(notes: string | null): string {
   return String(notes ?? "").match(/(?:^|\|)line=([^|]+)/)?.[1] ?? "";
 }
 
+export function trialIgBookingId(notes: string | null): string {
+  return String(notes ?? "").match(/(?:^|\|)ig=([^|]+)/)?.[1] ?? "";
+}
+
 export function groupTrialBookingRows(
   rows: TrialBookingRow[],
   storeNames: ReadonlyMap<string, string>,
@@ -70,6 +75,7 @@ export function groupTrialBookingRows(
       kind: string;
       storeName: string;
       trainerName: string;
+      via: "line" | "instagram";
       receivedAt: string;
       choices: TrialBookingChoice[];
     }
@@ -80,8 +86,10 @@ export function groupTrialBookingRows(
     const channelKey = trialChannelKeyFromNotes(notes);
     if (!channelKey) continue;
     if (String(row.status ?? "") === "cancelled") continue;
-    const lineUserId = trialLineUserId(notes) || row.id;
-    const groupKey = `${channelKey}:${lineUserId}`;
+    const igId = trialIgBookingId(notes);
+    const lineUserId = trialLineUserId(notes);
+    const personKey = igId ? `ig:${igId}` : lineUserId || row.id;
+    const groupKey = `${channelKey}:${personKey}`;
     const rank = Number(notes.match(/(?:^|\|)rank=(\d+)/)?.[1] ?? 0);
     const phone = notes.match(/(?:^|\|)phone=([^|]*)/)?.[1] ?? "";
     const kindKey = notes.match(/(?:^|\|)kind=([^|]+)/)?.[1] ?? "";
@@ -91,6 +99,7 @@ export function groupTrialBookingRows(
       kind: trialKindLabel(kindKey),
       storeName: storeNames.get(row.store_id) || "上野",
       trainerName: "",
+      via: igId ? "instagram" : "line",
       receivedAt: row.created_at,
       choices: [],
     };
@@ -117,6 +126,7 @@ export function groupTrialBookingRows(
       kind: group.kind,
       storeName: group.storeName,
       trainerName: group.trainerName,
+      via: group.via,
       receivedAt: group.receivedAt,
       receivedLabel: formatWhen(group.receivedAt),
       held: group.choices.some((choice) => choice.held),

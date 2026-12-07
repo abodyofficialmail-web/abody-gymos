@@ -5,12 +5,21 @@ import { useState } from "react";
 type Choice = { reservationId: string; rank: number; label: string };
 type Trainer = { id: string; label: string };
 
-export function TrialBookingConfirmForm({ choices, trainers }: { choices: Choice[]; trainers: Trainer[] }) {
+export function TrialBookingConfirmForm({
+  choices,
+  trainers,
+  contact = "line",
+}: {
+  choices: Choice[];
+  trainers: Trainer[];
+  contact?: "line" | "phone";
+}) {
   const [reservationId, setReservationId] = useState(choices[0]?.reservationId ?? "");
   const [trainerId, setTrainerId] = useState("");
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const choice = choices.find((item) => item.reservationId === reservationId);
   const trainer = trainers.find((item) => item.id === trainerId);
@@ -19,7 +28,11 @@ export function TrialBookingConfirmForm({ choices, trainers }: { choices: Choice
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!choice || !trainer || pending) return;
-    const accepted = window.confirm(`${choice.label} を${trainer.label}で確定して、お客様とトレーナーグループへLINEを送ります。`);
+    const accepted = window.confirm(
+      contact === "phone"
+        ? `${choice.label} を${trainer.label}で確定します。お客様へは電話で連絡してください。トレーナーグループへはLINEを送ります。`
+        : `${choice.label} を${trainer.label}で確定して、お客様とトレーナーグループへLINEを送ります。`
+    );
     if (!accepted) return;
     setPending(true);
     setError("");
@@ -29,16 +42,27 @@ export function TrialBookingConfirmForm({ choices, trainers }: { choices: Choice
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reservationId: choice.reservationId, trainerId: trainer.id }),
       });
-      const body = (await response.json().catch(() => null)) as { error?: string; customerLine?: boolean; trainerGroup?: boolean } | null;
+      const body = (await response.json().catch(() => null)) as {
+        error?: string;
+        customerLine?: boolean | null;
+        trainerGroup?: boolean;
+        contact?: "line" | "phone";
+      } | null;
       if (!response.ok) {
         setError(body?.error || "確定できませんでした。");
         setPending(false);
         return;
       }
       const missed = [
-        body?.customerLine === false ? "お客様のLINE" : "",
+        body?.contact !== "phone" && body?.customerLine === false ? "お客様のLINE" : "",
         body?.trainerGroup === false ? "トレーナーグループ" : "",
       ].filter(Boolean);
+      if (body?.contact === "phone" && missed.length === 0) {
+        setDone(true);
+        setNotice("予約は確定しました。お客様へは電話で連絡してください。");
+        setPending(false);
+        return;
+      }
       if (missed.length > 0) {
         setDone(true);
         setError(`予約は確定しました。${missed.join("と")}には送れませんでした。`);
@@ -89,13 +113,14 @@ export function TrialBookingConfirmForm({ choices, trainers }: { choices: Choice
         </select>
       </label>
       {trainers.length === 0 ? <p className="text-sm font-bold text-red-800">担当トレーナーを読み込めませんでした。</p> : null}
+      {notice ? <p className="text-sm font-bold text-slate-800">{notice}</p> : null}
       {error ? <p className="text-sm font-bold text-red-800">{error}</p> : null}
       <button
         type="submit"
         disabled={!ready || pending || done}
         className="w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white disabled:bg-slate-300"
       >
-        {pending ? "送信しています" : "確定してLINEを送る"}
+        {pending ? "送信しています" : contact === "phone" ? "確定する" : "確定してLINEを送る"}
       </button>
     </form>
   );

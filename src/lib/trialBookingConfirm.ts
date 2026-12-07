@@ -16,16 +16,17 @@ export function noteField(notes: string, key: string): string {
 }
 
 /** 確定した希望以外の、まだ枠を押さえていない候補。 */
-export function rowsToRelease(rows: TrialReleaseRow[], chosenId: string, lineUserId: string): string[] {
+export function rowsToRelease(rows: TrialReleaseRow[], chosenId: string, personId: string): string[] {
   const chosenNotes = String(rows.find((row) => row.id === chosenId)?.notes ?? "");
   const channelKey = trialChannelKeyFromNotes(chosenNotes);
+  const field = noteField(chosenNotes, "ig") === personId ? "ig" : "line";
   return rows
     .filter((row) => {
-      if (row.id === chosenId || !lineUserId || !channelKey) return false;
+      if (row.id === chosenId || !personId || !channelKey) return false;
       if (row.blocks_capacity === true) return false;
       if (String(row.status ?? "") === "cancelled") return false;
       const notes = String(row.notes ?? "");
-      return trialChannelKeyFromNotes(notes) === channelKey && notes.includes(`line=${lineUserId}|`);
+      return trialChannelKeyFromNotes(notes) === channelKey && noteField(notes, field) === personId;
     })
     .map((row) => row.id);
 }
