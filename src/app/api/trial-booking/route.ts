@@ -4,7 +4,7 @@ import { trialIgStore, trialLineChannelByKey, trialLineSourceTag } from "@/lib/l
 import { insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { trialBookingReceiptLine } from "@/lib/trialBookingReceipt";
-import { isTrialEmail, makeTrialJoinCode, normalizeTrialEmail } from "@/lib/trialBookingJoin";
+import { isTrialEmail, makeTrialJoinCode, normalizeTrialEmail, trialJoinLinks } from "@/lib/trialBookingJoin";
 import { decodeSurveyState, sendsBookingForm, verifySurveyLink } from "@/lib/trialLineSurvey";
 
 export const runtime = "nodejs";
@@ -173,7 +173,8 @@ export async function POST(request: Request) {
       }),
     });
   }
-  return Response.json({ ok: true, choices: labels });
+  const lineUrl = fromInstagram ? (await trialJoinLinks(channel.token ?? null, joinCode))?.messageUrl ?? "" : "";
+  return Response.json({ ok: true, choices: labels, lineUrl });
 }
 
 function parseChoice(input: ChoiceInput) {

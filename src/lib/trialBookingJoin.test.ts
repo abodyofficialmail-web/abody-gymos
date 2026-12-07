@@ -6,6 +6,7 @@ import {
   notesWithLineUser,
   trialJoinCodeFromText,
   trialJoinEmailText,
+  trialJoinPendingReply,
   trialJoinReply,
   trialLineLinks,
   trialReminderText,
@@ -44,6 +45,7 @@ describe("trial booking line join", () => {
     assert.match(mail, /公式LINE/);
     assert.match(mail, /TB-AB23CD45/);
     assert.match(trialJoinReply({ linked: "ok", customerText: "詳細" }), /リマインドはこの公式LINEにお送りします/);
+    assert.match(trialJoinPendingReply("佐藤"), /予約が確定したら、リマインドをこのLINEにお送りします/);
     assert.match(trialReminderText({ name: "佐藤", storeName: "新宿", when: "12月8日（火）10:00", trainerName: "山田" }), /体験のリマインド/);
   });
 });

@@ -62,6 +62,7 @@ export function BookingForm(props: {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<string[]>([]);
+  const [lineUrl, setLineUrl] = useState("");
   const dates = useMemo(() => {
     const start = DateTime.now().setZone(TZ).startOf("day");
     return Array.from({ length: 21 }, (_, index) => {
@@ -123,12 +124,13 @@ export function BookingForm(props: {
             : { u: props.userId, s: props.encoded, sig: props.sig, ch: props.channelKey, name: trimmed, phone: phone.trim(), kind, choices }
         ),
       });
-      const body = (await res.json().catch(() => null)) as { error?: string; choices?: string[] } | null;
+      const body = (await res.json().catch(() => null)) as { error?: string; choices?: string[]; lineUrl?: string } | null;
       if (!res.ok) {
         setError(body?.error || "送信できませんでした。もう一度押してください。");
         setSending(false);
         return;
       }
+      setLineUrl(body?.lineUrl ?? "");
       setDone(body?.choices ?? choices.map(formatChoice));
       setStep(3);
     } catch {
@@ -253,9 +255,14 @@ export function BookingForm(props: {
             <h1>送信完了</h1>
             <p className="tb-lead">
               {byPhone
-                ? "ご希望を受け付けました。確定しましたら、メールで店舗の公式LINEをご案内します。リマインドはその公式LINEへお送りします。"
+                ? "ご希望を受け付けました。下のボタンから公式LINEを追加し、表示されたメッセージを送ってください。確定後のリマインドは、このLINEに届きます。"
                 : "ご希望を受け付けました。スタッフよりLINEにて、予約確定のご連絡をいたします。"}
             </p>
+            {byPhone && lineUrl ? (
+              <a className="tb-line" href={lineUrl}>
+                公式LINEを追加する
+              </a>
+            ) : null}
             <ul className="tb-done">
               <li>
                 <span>体験内容</span>
@@ -398,6 +405,7 @@ const css = `
 .tb-features li { text-align: center; color: #6d564c; font-size: 11px; font-weight: 700; line-height: 1.35; }
 .tb-features svg { display: block; width: 22px; height: 22px; margin: 0 auto 4px; color: #9d2433; }
 .tb-next { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 54px; margin-top: 16px; border: 0; border-radius: 999px; background: #9d2433; color: #fff; font-size: 16px; font-weight: 800; }
+.tb-line { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 54px; margin-top: 16px; border-radius: 999px; background: #06c755; color: #fff; font-size: 16px; font-weight: 800; text-decoration: none; box-sizing: border-box; }
 .tb-next:disabled { background: #c7a3a8; }
 .tb-next svg { width: 18px; height: 18px; }
 .tb-back { display: block; width: 100%; margin-top: 10px; border: 0; background: transparent; color: #8a7b74; font-size: 13px; font-weight: 700; }

@@ -70,6 +70,17 @@ ${input.code}
 友だち追加：${input.addUrl}`;
 }
 
+export function trialJoinPendingReply(name: string): string {
+  const guest = name.trim() || "お客";
+  return `${guest}様\n公式LINEを追加いただきました。予約が確定したら、リマインドをこのLINEにお送りします。`;
+}
+
+export async function trialJoinLinks(token: string | null, code: string): Promise<{ addUrl: string; messageUrl: string } | null> {
+  const rawId = token ? await trialBotBasicId(token) : "";
+  const basicId = rawId.startsWith("@") || !rawId ? rawId : `@${rawId}`;
+  return trialLineLinks(basicId, code);
+}
+
 export function trialJoinReply(input: { linked: "ok" | "taken" | "missing"; customerText?: string }): string {
   if (input.linked === "taken") return "この予約は、すでに別のLINEと連携されています。";
   if (input.linked === "missing" || !input.customerText) return "このコードの予約が見つかりません。メールのリンクから開き直してください。";
@@ -126,7 +137,8 @@ export async function linkTrialBookingToLine(
     if (next === notes) continue;
     await supabase.from("reservations").update({ notes: next }).eq("id", row.id);
   }
-  const chosen = rows.find((row) => row.blocks_capacity === true) ?? rows[0]!;
+  const chosen = rows.find((row) => row.blocks_capacity === true);
+  if (!chosen) return { linked: "ok", reply: trialJoinPendingReply(trialGuestName(rows[0]?.guest_name ?? null)) };
   const customerText = trialConfirmCustomerLine({
     name: trialGuestName(chosen.guest_name),
     storeName: input.storeName,
@@ -146,9 +158,7 @@ export async function sendTrialJoinEmail(input: {
   code: string;
   token: string | null;
 }): Promise<{ ok: boolean; addUrl: string }> {
-  const rawId = input.token ? await trialBotBasicId(input.token) : "";
-  const basicId = rawId.startsWith("@") || !rawId ? rawId : `@${rawId}`;
-  const links = trialLineLinks(basicId, input.code);
+  const links = await trialJoinLinks(input.token, input.code);
   if (!links) return { ok: false, addUrl: "" };
   const ok = await sendPlainEmail({
     to: input.to,
