@@ -61,7 +61,8 @@ ${trialStoreLabel(input.storeName)}の体験予約が確定しました。
 担当：${input.trainerName}
 
 当日のご案内と、開始の約1時間前のリマインドは、${trialStoreLabel(input.storeName)}の公式LINEにお送りします。
-下のリンクを開くと、文章欄に文字が入った状態になります。意味がわからなくても、そのまま送信してください。
+下のリンクを開いて公式LINEを追加してください。
+追加すると、メッセージ欄に英数字が入った状態になります。意味が分からなくても、書き換えずにそのまま送信してください。
 
 ${input.messageUrl}
 

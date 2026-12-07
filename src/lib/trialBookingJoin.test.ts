@@ -42,8 +42,7 @@ describe("trial booking line join", () => {
       messageUrl: links?.messageUrl ?? "",
     });
     assert.match(mail, /新宿店の体験予約が確定しました/);
-    assert.match(mail, /文章欄に文字が入った状態になります/);
-    assert.match(mail, /そのまま送信してください/);
+    assert.match(mail, /書き換えずにそのまま送信してください/);
     assert.match(mail, /TB-AB23CD45/);
     assert.match(trialJoinReply({ linked: "ok", customerText: "詳細" }), /リマインドはこの公式LINEにお送りします/);
     assert.match(trialJoinPendingReply("佐藤"), /予約が確定したら、リマインドをこのLINEにお送りします/);
