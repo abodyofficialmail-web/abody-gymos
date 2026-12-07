@@ -17,6 +17,7 @@ import {
   openingSurveyMessages,
   trialBookingMenuMessages,
   trialCampaignDeclineText,
+  trialCampaignInterestMessages,
   trialCampaignMenuMessages,
   type LineOutbound,
   type SurveyLinkContext,
@@ -451,7 +452,11 @@ export async function POST(request: Request) {
           await replyLineMessages(detected.token, replyToken, [{ type: "text", text: trialCampaignDeclineText() }]);
           continue;
         }
-        if (isTrialBookingMenuTap(text) || postback === "trial-book" || postback === "trial-campaign-yes") {
+        if (postback.startsWith("trial-interest:") || postback === "trial-campaign-yes") {
+          await replyLineMessages(detected.token, replyToken, trialCampaignInterestMessages(surveyCtx));
+          continue;
+        }
+        if (isTrialBookingMenuTap(text) || postback === "trial-book") {
           const guestName = await lineDisplayName(detected.token, userId);
           const messages = trialBookingMenuMessages(surveyCtx, guestName);
           if (messages.length) await replyLineMessages(detected.token, replyToken, messages);

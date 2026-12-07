@@ -10,7 +10,8 @@ import {
   postbackData,
   isTrialBookingMenuTap,
   isTrialCampaignMenuTap,
-  trialCampaignDeclineText,
+  trialCampaignInterestMessages,
+  trialCampaignInterestText,
   trialCampaignMenuMessages,
   sendsBookingForm,
   trialBookingMenuMessages,
@@ -145,16 +146,21 @@ describe("体験用アンケート", () => {
     assert.match(JSON.stringify(sakuragichoMessages), /Abodyのたけはるです！/);
   });
 
-  it("お得なキャンペーンのメニューは、文章のあとに体験予約するか聞く", () => {
+  it("お得なキャンペーンのメニューは、気になる体験を聞いてから予約フォームを返す", () => {
     assert.equal(isTrialCampaignMenuTap("＼上野店・新宿店限定！／12月10日まで通い放題"), true);
     assert.equal(isTrialCampaignMenuTap("お得なキャンペーン"), true);
     assert.equal(isTrialCampaignMenuTap("初回の無料体験希望ですね"), false);
     const messages = trialCampaignMenuMessages();
-    assert.match(String(messages[0]?.text), /通い放題プランは、30分も60分も2ヶ月分の会費が半額です。/);
-    assert.doesNotMatch(String(messages[0]?.text), /ボディメイクフォーム/);
-    assert.match(JSON.stringify(messages[1]), /体験予約しますか？/);
-    assert.match(JSON.stringify(messages[1]), /trial-campaign-yes/);
-    assert.match(JSON.stringify(messages[1]), /trial-campaign-no/);
-    assert.match(trialCampaignDeclineText(), /メニューから体験予約できます/);
+    const card = JSON.stringify(messages[0]);
+    assert.match(card, /気になるメニューや体験は？/);
+    assert.match(card, /パーソナルトレーニング/);
+    assert.match(card, /パーソナルストレッチ/);
+    assert.match(card, /ピラティス/);
+    assert.match(card, /trial-interest:training/);
+    const follow = trialCampaignInterestMessages(ctx);
+    assert.equal(trialCampaignInterestText(), "今なら初回体験が無料+お得なキャンペーン実施中です\nこちらのフォームから簡単に予約できます");
+    assert.match(String(follow[0]?.text), /今なら初回体験が無料\+お得なキャンペーン実施中です/);
+    assert.match(JSON.stringify(follow[1]), /体験希望日時を選択する/);
+    assert.match(JSON.stringify(follow[1]), /上野店 無料体験予約/);
   });
 });

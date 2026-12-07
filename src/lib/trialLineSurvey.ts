@@ -352,39 +352,47 @@ export function trialCampaignDeclineText(): string {
   return "承知しました。ご希望のときに、メニューから体験予約できます。";
 }
 
+const TRIAL_INTERESTS = [
+  ["training", "パーソナルトレーニング"],
+  ["stretch", "パーソナルストレッチ"],
+  ["pilates", "ピラティス"],
+] as const;
+
 export function trialCampaignMenuMessages(): LineOutbound[] {
   return [
-    textMessage(`＼上野店・新宿店限定！／
-12月10日まで
-
-通い放題プランは、30分も60分も2ヶ月分の会費が半額です。`),
     {
       type: "flex",
-      altText: "体験予約しますか？",
+      altText: "気になるメニューや体験は？",
       contents: {
         type: "bubble",
         body: {
           type: "box",
           layout: "vertical",
           contents: [
-            { type: "text", text: "体験予約しますか？", weight: "bold", size: "md", wrap: true },
-            {
-              type: "button",
-              style: "primary",
-              margin: "lg",
-              action: { type: "postback", label: "はい", data: "trial-campaign-yes", displayText: "はい" },
-            },
-            {
+            { type: "text", text: "気になるメニューや体験は？", weight: "bold", size: "md", wrap: true },
+            ...TRIAL_INTERESTS.map(([value, label], index) => ({
               type: "button",
               style: "secondary",
-              margin: "md",
-              action: { type: "postback", label: "いいえ", data: "trial-campaign-no", displayText: "いいえ" },
-            },
+              margin: index === 0 ? "lg" : "md",
+              action: { type: "postback", label, data: `trial-interest:${value}`, displayText: label },
+            })),
           ],
         },
       },
     },
   ];
+}
+
+export function trialCampaignInterestText(): string {
+  return `今なら初回体験が無料+お得なキャンペーン実施中です
+こちらのフォームから簡単に予約できます`;
+}
+
+export function trialCampaignInterestMessages(ctx: SurveyLinkContext): LineOutbound[] {
+  const text = textMessage(trialCampaignInterestText());
+  const url = trialBookingUrl({ step: "done", concerns: [], triggers: [], when: "try" }, ctx);
+  if (!url) return [text];
+  return [text, trialBookingFormCard(ctx.storeName, url)];
 }
 
 /** リッチメニューC「無料体験予約」が送る文章。 */
