@@ -82,7 +82,8 @@ export default async function TrialBookingsPage() {
                   {card.via === "instagram" ? <span className="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-900">インスタ</span> : null}
                 </h3>
                 <p className="mt-1 text-sm text-slate-600">
-                  {card.phone || "電話番号なし"}　{card.kind}
+                  {card.phone || "電話番号なし"}
+                  {card.email ? `　${card.email}` : ""}　{card.kind}
                 </p>
               </div>
               <span

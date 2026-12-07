@@ -10,6 +10,7 @@ import {
   trialConfirmTrainerGroupLine,
 } from "@/lib/trialBookingConfirm";
 import { trialGuestName, trialIgBookingId, trialKindLabel, trialLineUserId } from "@/lib/trialBookingInbox";
+import { sendTrialJoinEmail } from "@/lib/trialBookingJoin";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -82,6 +83,8 @@ export async function POST(request: Request) {
   const name = trialGuestName(row.guest_name);
   const kind = trialKindLabel(noteField(notes, "kind"));
   const phone = noteField(notes, "phone");
+  const email = noteField(notes, "email");
+  const joinCode = noteField(notes, "join");
 
   const held = await supabase
     .from("reservations")
@@ -153,23 +156,43 @@ export async function POST(request: Request) {
     startAt: row.start_at,
     endAt: row.end_at,
   });
-  const groupText = trialConfirmTrainerGroupLine({
-    storeName,
-    name,
-    phone,
-    kind,
-    startAt: row.start_at,
-    endAt: row.end_at,
-    trainerName,
-  });
   const token = channel?.token ?? null;
   const customer = lineUserId ? await pushLineTextAsChunks(token, lineUserId, customerText) : null;
+  const join = !lineUserId && email && joinCode
+    ? await sendTrialJoinEmail({
+        to: email,
+        name,
+        storeName,
+        startAt: row.start_at,
+        endAt: row.end_at,
+        trainerName,
+        code: joinCode,
+        token,
+      })
+    : null;
+  const groupText = [
+    trialConfirmTrainerGroupLine({
+      storeName,
+      name,
+      phone,
+      email,
+      kind,
+      startAt: row.start_at,
+      endAt: row.end_at,
+      trainerName,
+    }),
+    join ? (join.ok ? "公式LINE案内：メールで送りました" : "公式LINE案内：メールを送れませんでした") : "",
+    join?.addUrl ? `公式LINE：${join.addUrl}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
   const group = await pushKarteReportToTrainerGroup(groupText);
   return Response.json({
     ok: true,
     customerLine: customer ? customer.ok : null,
     trainerGroup: group.ok,
     contact: lineUserId ? "line" : "phone",
+    emailSent: join ? join.ok : null,
   });
 }
 

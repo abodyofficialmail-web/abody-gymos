@@ -248,3 +248,19 @@ export async function sendDailyStoreReservationReport(params: {
     return false;
   }
 }
+
+export async function sendPlainEmail(params: { to: string; subject: string; text: string }): Promise<boolean> {
+  const transporter = getTransporter();
+  if (!transporter) {
+    console.warn("SMTP not configured, skipping email");
+    return false;
+  }
+  const from = process.env.MAIL_FROM || process.env.ABODY_EMAIL || process.env.SMTP_USER || "noreply@localhost";
+  try {
+    await transporter.sendMail({ from, to: params.to, subject: params.subject, text: params.text });
+    return true;
+  } catch (err: any) {
+    console.error("Send email failed:", err?.message);
+    return false;
+  }
+}

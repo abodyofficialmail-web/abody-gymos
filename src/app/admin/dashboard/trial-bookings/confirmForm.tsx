@@ -30,7 +30,7 @@ export function TrialBookingConfirmForm({
     if (!choice || !trainer || pending) return;
     const accepted = window.confirm(
       contact === "phone"
-        ? `${choice.label} を${trainer.label}で確定します。お客様へは電話で連絡してください。トレーナーグループへはLINEを送ります。`
+        ? `${choice.label} を${trainer.label}で確定します。お客様のメールに公式LINEの案内を送り、トレーナーグループへもLINEを送ります。`
         : `${choice.label} を${trainer.label}で確定して、お客様とトレーナーグループへLINEを送ります。`
     );
     if (!accepted) return;
@@ -47,6 +47,7 @@ export function TrialBookingConfirmForm({
         customerLine?: boolean | null;
         trainerGroup?: boolean;
         contact?: "line" | "phone";
+        emailSent?: boolean | null;
       } | null;
       if (!response.ok) {
         setError(body?.error || "確定できませんでした。");
@@ -59,7 +60,13 @@ export function TrialBookingConfirmForm({
       ].filter(Boolean);
       if (body?.contact === "phone" && missed.length === 0) {
         setDone(true);
-        setNotice("予約は確定しました。お客様へは電話で連絡してください。");
+        setNotice(
+          body.emailSent
+            ? "予約は確定しました。公式LINEの案内をメールで送りました。届かない場合はお電話ください。"
+            : body.emailSent === false
+              ? "予約は確定しました。案内メールは送れませんでした。お電話で公式LINEの追加をご案内ください。"
+              : "予約は確定しました。お客様へは電話で連絡してください。"
+        );
         setPending(false);
         return;
       }

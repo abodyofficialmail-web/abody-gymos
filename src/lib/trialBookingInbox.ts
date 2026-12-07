@@ -34,6 +34,7 @@ export type TrialBookingCard = {
   id: string;
   name: string;
   phone: string;
+  email: string;
   kind: string;
   storeName: string;
   trainerName: string;
@@ -72,6 +73,7 @@ export function groupTrialBookingRows(
     {
       name: string;
       phone: string;
+      email: string;
       kind: string;
       storeName: string;
       trainerName: string;
@@ -92,10 +94,12 @@ export function groupTrialBookingRows(
     const groupKey = `${channelKey}:${personKey}`;
     const rank = Number(notes.match(/(?:^|\|)rank=(\d+)/)?.[1] ?? 0);
     const phone = notes.match(/(?:^|\|)phone=([^|]*)/)?.[1] ?? "";
+    const email = notes.match(/(?:^|\|)email=([^|]*)/)?.[1] ?? "";
     const kindKey = notes.match(/(?:^|\|)kind=([^|]+)/)?.[1] ?? "";
     const current = groups.get(groupKey) ?? {
       name: trialGuestName(row.guest_name),
       phone,
+      email,
       kind: trialKindLabel(kindKey),
       storeName: storeNames.get(row.store_id) || "上野",
       trainerName: "",
@@ -105,6 +109,7 @@ export function groupTrialBookingRows(
     };
     if (row.created_at > current.receivedAt) current.receivedAt = row.created_at;
     if (!current.phone && phone) current.phone = phone;
+    if (!current.email && email) current.email = email;
     if (current.name === "名前なし") current.name = trialGuestName(row.guest_name);
     if (row.blocks_capacity === true && row.trainer_id) {
       current.trainerName = trainerNames.get(row.trainer_id) || current.trainerName;
@@ -123,6 +128,7 @@ export function groupTrialBookingRows(
       id,
       name: group.name,
       phone: group.phone,
+      email: group.email,
       kind: group.kind,
       storeName: group.storeName,
       trainerName: group.trainerName,

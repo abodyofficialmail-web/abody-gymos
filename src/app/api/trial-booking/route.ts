@@ -4,6 +4,7 @@ import { trialIgStore, trialLineChannelByKey, trialLineSourceTag } from "@/lib/l
 import { insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { trialBookingReceiptLine } from "@/lib/trialBookingReceipt";
+import { isTrialEmail, makeTrialJoinCode, normalizeTrialEmail } from "@/lib/trialBookingJoin";
 import { decodeSurveyState, sendsBookingForm, verifySurveyLink } from "@/lib/trialLineSurvey";
 
 export const runtime = "nodejs";
@@ -23,6 +24,7 @@ export async function POST(request: Request) {
     store?: string;
     name?: string;
     phone?: string;
+    email?: string;
     kind?: string;
     choices?: ChoiceInput[];
   } | null;
@@ -38,9 +40,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "無効なリンクです。" }, { status: 400 });
   }
   const igId = fromInstagram ? randomUUID() : "";
+  const joinCode = fromInstagram ? makeTrialJoinCode() : "";
 
   const name = String(body?.name ?? "").trim().slice(0, 40);
   const phone = String(body?.phone ?? "").trim().replace(/[^\d]/g, "").slice(0, 13);
+  const email = normalizeTrialEmail(String(body?.email ?? ""));
   const kind = body?.kind === "stretch" || body?.kind === "both" || body?.kind === "either" ? body.kind : body?.kind === "training" ? "training" : "";
   const kindText = kind === "stretch" ? "ストレッチ" : kind === "both" || kind === "either" ? "トレーニングとストレッチ" : kind === "training" ? "トレーニング" : "";
   const parsed = (Array.isArray(body?.choices) ? body.choices : []).slice(0, 3).map(parseChoice);
@@ -49,6 +53,9 @@ export async function POST(request: Request) {
   }
   if (fromInstagram ? phone.length < 10 || phone.length > 13 : String(body?.phone ?? "").trim() && phone.length < 10) {
     return Response.json({ error: "電話番号を確認してください。" }, { status: 400 });
+  }
+  if (fromInstagram && !isTrialEmail(email)) {
+    return Response.json({ error: "メールアドレスを確認してください。" }, { status: 400 });
   }
   const choices = parsed as NonNullable<(typeof parsed)[number]>[];
   const now = DateTime.now().setZone(TZ);
@@ -109,7 +116,7 @@ export async function POST(request: Request) {
         end_at: choice.end.toUTC().toISO()!,
         session_type: "store",
         status: "confirmed",
-        notes: `created_from=${trialLineSourceTag(channel.key)}|${fromInstagram ? `ig=${igId}` : `line=${userId}`}|rank=${index + 1}|kind=${kind}|phone=${phone}|choices=${choiceStamp}`,
+        notes: `created_from=${trialLineSourceTag(channel.key)}|${fromInstagram ? `ig=${igId}` : `line=${userId}`}|rank=${index + 1}|kind=${kind}|phone=${phone}|${fromInstagram ? `email=${email}|join=${joinCode}|` : ""}choices=${choiceStamp}`,
       })
       .select("id")
       .single();

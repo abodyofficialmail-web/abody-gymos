@@ -8,6 +8,7 @@ import {
   preSessionSurveyPageUrl,
   pushPreSessionReminderMessages,
 } from "@/lib/preSessionReminderLine";
+import { sendDueTrialBookingReminders } from "@/lib/trialBookingJoin";
 
 const TZ = "Asia/Tokyo";
 const WINDOW_MIN = 55;
@@ -281,6 +282,13 @@ export async function GET(req: Request) {
         line_source: line.source,
         ...(push.flexOk ? {} : { flex_error: push.flexDetail }),
       });
+    }
+
+    try {
+      results.push(...(await sendDueTrialBookingReminders(supabase, windowStart, windowEnd)));
+    } catch (error) {
+      console.error("trial reminder", error instanceof Error ? error.message : error);
+      results.push({ sent: false, error: "trial_reminder_failed" });
     }
 
     return jsonResponse(

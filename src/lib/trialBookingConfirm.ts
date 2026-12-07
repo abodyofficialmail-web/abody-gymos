@@ -125,6 +125,7 @@ export function trialConfirmTrainerGroupLine(input: {
   storeName: string;
   name: string;
   phone: string;
+  email?: string;
   kind: string;
   startAt: string;
   endAt: string;
@@ -136,6 +137,7 @@ export function trialConfirmTrainerGroupLine(input: {
     `お名前：${input.name}`,
   ];
   if (input.phone) lines.push(`電話：${input.phone}`);
+  if (input.email) lines.push(`メール：${input.email}`);
   lines.push(`体験内容：${input.kind}`, `日時：${trialSlotLabel(input.startAt, input.endAt)}`, `担当：${input.trainerName}`);
   return lines.join("\n");
 }

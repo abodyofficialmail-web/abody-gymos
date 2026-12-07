@@ -58,6 +58,7 @@ export function BookingForm(props: {
   const [choices, setChoices] = useState<Choice[]>(emptyChoices);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<string[]>([]);
@@ -107,6 +108,10 @@ export function BookingForm(props: {
       setError(byPhone ? "電話番号を入力してください。" : "電話番号を確認してください。");
       return;
     }
+    if (byPhone && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("メールアドレスを入力してください。");
+      return;
+    }
     setSending(true);
     try {
       const res = await fetch("/api/trial-booking", {
@@ -114,7 +119,7 @@ export function BookingForm(props: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           byPhone
-            ? { from: "ig", store: props.storeSlug, name: trimmed, phone: phone.trim(), kind, choices }
+            ? { from: "ig", store: props.storeSlug, name: trimmed, phone: phone.trim(), email: email.trim(), kind, choices }
             : { u: props.userId, s: props.encoded, sig: props.sig, ch: props.channelKey, name: trimmed, phone: phone.trim(), kind, choices }
         ),
       });
@@ -199,9 +204,9 @@ export function BookingForm(props: {
             <p className="tb-note">
               {byPhone ? (
                 <>
-                  ※ 送信後、スタッフよりお電話にて
+                  ※ 確定後、メールで店舗の公式LINEをご案内します。
                   <br />
-                  予約確定のご連絡をいたします。
+                  リマインドはその公式LINEへお送りします。
                 </>
               ) : (
                 <>
@@ -226,6 +231,12 @@ export function BookingForm(props: {
               {byPhone ? "電話番号（必須）" : "電話番号"}
               <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" maxLength={20} placeholder="09012345678" />
             </label>
+            {byPhone ? (
+              <label className="tb-text">
+                メールアドレス（必須）
+                <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" maxLength={80} placeholder="hana@example.com" />
+              </label>
+            ) : null}
             {error ? <p className="tb-error">{error}</p> : null}
             <button type="button" className="tb-next" onClick={submit} disabled={sending}>
               {sending ? "送信中" : "この内容で送る"}
@@ -242,7 +253,7 @@ export function BookingForm(props: {
             <h1>送信完了</h1>
             <p className="tb-lead">
               {byPhone
-                ? "ご希望を受け付けました。スタッフよりお電話にて、予約確定のご連絡をいたします。"
+                ? "ご希望を受け付けました。確定しましたら、メールで店舗の公式LINEをご案内します。リマインドはその公式LINEへお送りします。"
                 : "ご希望を受け付けました。スタッフよりLINEにて、予約確定のご連絡をいたします。"}
             </p>
             <ul className="tb-done">

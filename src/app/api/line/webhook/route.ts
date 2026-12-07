@@ -23,6 +23,7 @@ import {
   type SurveyLinkContext,
   type TrialSurveyState,
 } from "@/lib/trialLineSurvey";
+import { linkTrialBookingToLine, trialJoinCodeFromText } from "@/lib/trialBookingJoin";
 import {
   opsKindLabel,
   parseTrainerOpsCommand,
@@ -444,6 +445,17 @@ export async function POST(request: Request) {
         const postback = event.postback?.data ?? "";
         const text = event.message?.type === "text" ? event.message.text ?? "" : "";
         const surveyCtx = trialSurveyContext(userId, trialChannel);
+        const joinCode = trialJoinCodeFromText(text);
+        if (joinCode) {
+          const linked = await linkTrialBookingToLine(supabase, {
+            code: joinCode,
+            channelKey: trialChannel.key,
+            userId,
+            storeName: trialChannel.storeName,
+          });
+          await replyLineMessages(detected.token, replyToken, [{ type: "text", text: linked.reply }]);
+          continue;
+        }
         if (isTrialCampaignMenuTap(text) || postback === "trial-campaign") {
           await replyLineMessages(detected.token, replyToken, trialCampaignMenuMessages());
           continue;

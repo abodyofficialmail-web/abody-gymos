@@ -68,7 +68,7 @@ describe("groupTrialBookingRows", () => {
           id: "a",
           guest_name: "佐藤・第1希望",
           start_at: "2026-12-10T01:00:00.000Z",
-          notes: "created_from=trial_line_shinjuku|ig=one|rank=1|kind=training|phone=09011112222|choices=a",
+          notes: "created_from=trial_line_shinjuku|ig=one|rank=1|kind=training|phone=09011112222|email=sato@example.com|join=TB-ABCD2345|choices=a",
         }),
         row({
           id: "b",
@@ -88,6 +88,7 @@ describe("groupTrialBookingRows", () => {
     assert.equal(cards.length, 2);
     assert.equal(cards.find((card) => card.name === "佐藤")?.via, "instagram");
     assert.equal(cards.find((card) => card.name === "佐藤")?.phone, "09011112222");
+    assert.equal(cards.find((card) => card.name === "佐藤")?.email, "sato@example.com");
     assert.equal(cards.find((card) => card.name === "佐藤")?.choices.length, 2);
     assert.equal(cards.find((card) => card.name === "鈴木")?.phone, "09033334444");
   });
