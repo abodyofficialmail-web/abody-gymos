@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { effectiveBookingCapacity } from "@/lib/bookingStoreCapacity";
+import { inviteSlotCapacity } from "@/lib/inviteSlotCapacity";
 import { getAppUrl } from "@/lib/constants";
 import { lineMessageWithReservationDetails } from "@/lib/lineReservationMessage";
 import {
@@ -352,7 +352,12 @@ export async function listOpenInviteSlots(
   for (const slot of candidates) {
     if (overlapsBreak(slot.start_at, slot.end_at, breaks)) continue;
     const booked = await overlappingBookedCount(supabase, ctx.store_id, slot.start_at, slot.end_at);
-    const capacity = effectiveBookingCapacity({ storeName: ctx.store_name, trainerCount: 1 });
+    const capacity = inviteSlotCapacity({
+      storeName: ctx.store_name,
+      shiftDate: ctx.shift_date,
+      startAt: slot.start_at,
+      endAt: slot.end_at,
+    });
     if (booked >= capacity) continue;
     const { count, error } = await supabase
       .from("reservations")
@@ -412,7 +417,12 @@ export async function bookInviteSlot(
   }
 
   const booked = await overlappingBookedCount(supabase, ctx.store_id, startAt, endAt);
-  const capacity = effectiveBookingCapacity({ storeName: ctx.store_name, trainerCount: 1 });
+  const capacity = inviteSlotCapacity({
+    storeName: ctx.store_name,
+    shiftDate: ctx.shift_date,
+    startAt,
+    endAt,
+  });
   if (booked >= capacity) {
     return { ok: false, status: 409, error: "この時間は埋まりました。別の枠を選んでください" };
   }
