@@ -3,7 +3,8 @@ import { DateTime } from "luxon";
 import { trialIgStore, trialLineChannelByKey, trialLineSourceTag } from "@/lib/lineTrialChannel";
 import { insertReservationChangeLog, requestUserAgent } from "@/lib/reservationChangeLog";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
-import { trialBookingReceiptLine } from "@/lib/trialBookingReceipt";
+import { sendPlainEmail } from "@/lib/email";
+import { trialBookingReceiptLine, trialBookingThanksEmail } from "@/lib/trialBookingReceipt";
 import { isTrialEmail, makeTrialJoinCode, normalizeTrialEmail, trialJoinLinks } from "@/lib/trialBookingJoin";
 import { decodeSurveyState, sendsBookingForm, verifySurveyLink } from "@/lib/trialLineSurvey";
 
@@ -173,7 +174,21 @@ export async function POST(request: Request) {
       }),
     });
   }
-  const lineUrl = fromInstagram ? (await trialJoinLinks(channel.token ?? null, joinCode))?.messageUrl ?? "" : "";
+  let lineUrl = "";
+  if (fromInstagram) {
+    const thanks = trialBookingThanksEmail({
+      name,
+      storeName: channel.storeName,
+      kindText,
+      choices: [
+        choices[0].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
+        choices[1].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
+        choices[2].start.setLocale("ja").toFormat("M月d日（ccc）HH:mm"),
+      ],
+    });
+    await sendPlainEmail({ to: email, subject: thanks.subject, text: thanks.text });
+    lineUrl = (await trialJoinLinks(channel.token ?? null, joinCode))?.messageUrl ?? "";
+  }
   return Response.json({ ok: true, choices: labels, lineUrl });
 }
 
