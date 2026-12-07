@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { inviteSlotCapacity } from "@/lib/inviteSlotCapacity";
+import { inviteSlotCapacity } from "@/lib/bookingStoreCapacity";
 import { getAppUrl } from "@/lib/constants";
 import { lineMessageWithReservationDetails } from "@/lib/lineReservationMessage";
 import {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { inviteSlotCapacity } from "./inviteSlotCapacity.ts";
+import { inviteSlotCapacity } from "./bookingStoreCapacity.ts";
 
 describe("invite slot capacity", () => {
   it("allows one extra person at Shinjuku on 2026-12-07 from 20:00 to 22:00", () => {
