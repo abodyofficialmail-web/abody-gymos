@@ -348,15 +348,42 @@ export function isTrialCampaignMenuTap(text: string): boolean {
   return normalized.startsWith("\\上野店・新宿店限定") || normalized.startsWith("上野店・新宿店限定") || normalized === "お得なキャンペーン";
 }
 
-export function trialCampaignMenuMessages(ctx: SurveyLinkContext): LineOutbound[] {
+export function trialCampaignDeclineText(): string {
+  return "承知しました。ご希望のときに、メニューから体験予約できます。";
+}
+
+export function trialCampaignMenuMessages(): LineOutbound[] {
   return [
     textMessage(`＼上野店・新宿店限定！／
 12月10日まで
 
-通い放題プランは、30分も60分も2ヶ月分の会費が半額です。
-
-ボディメイクフォーム`),
-    questionCard(emptyTrialSurveyState(), ctx),
+通い放題プランは、30分も60分も2ヶ月分の会費が半額です。`),
+    {
+      type: "flex",
+      altText: "体験予約しますか？",
+      contents: {
+        type: "bubble",
+        body: {
+          type: "box",
+          layout: "vertical",
+          contents: [
+            { type: "text", text: "体験予約しますか？", weight: "bold", size: "md", wrap: true },
+            {
+              type: "button",
+              style: "primary",
+              margin: "lg",
+              action: { type: "postback", label: "はい", data: "trial-campaign-yes", displayText: "はい" },
+            },
+            {
+              type: "button",
+              style: "secondary",
+              margin: "md",
+              action: { type: "postback", label: "いいえ", data: "trial-campaign-no", displayText: "いいえ" },
+            },
+          ],
+        },
+      },
+    },
   ];
 }
 

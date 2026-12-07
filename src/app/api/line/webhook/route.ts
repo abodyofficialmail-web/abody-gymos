@@ -16,6 +16,7 @@ import {
   isTrialCampaignMenuTap,
   openingSurveyMessages,
   trialBookingMenuMessages,
+  trialCampaignDeclineText,
   trialCampaignMenuMessages,
   type LineOutbound,
   type SurveyLinkContext,
@@ -443,12 +444,14 @@ export async function POST(request: Request) {
         const text = event.message?.type === "text" ? event.message.text ?? "" : "";
         const surveyCtx = trialSurveyContext(userId, trialChannel);
         if (isTrialCampaignMenuTap(text) || postback === "trial-campaign") {
-          const state: TrialSurveyState = { step: "gender", concerns: [], triggers: [] };
-          await saveTrialSurveyState(supabase, userId, state);
-          await replyLineMessages(detected.token, replyToken, trialCampaignMenuMessages(surveyCtx));
+          await replyLineMessages(detected.token, replyToken, trialCampaignMenuMessages());
           continue;
         }
-        if (isTrialBookingMenuTap(text) || postback === "trial-book") {
+        if (postback === "trial-campaign-no") {
+          await replyLineMessages(detected.token, replyToken, [{ type: "text", text: trialCampaignDeclineText() }]);
+          continue;
+        }
+        if (isTrialBookingMenuTap(text) || postback === "trial-book" || postback === "trial-campaign-yes") {
           const guestName = await lineDisplayName(detected.token, userId);
           const messages = trialBookingMenuMessages(surveyCtx, guestName);
           if (messages.length) await replyLineMessages(detected.token, replyToken, messages);
