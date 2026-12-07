@@ -258,6 +258,7 @@ export function BookingForm(props: {
                 ? "ご希望を受け付けました。下のボタンから公式LINEを追加してください。追加すると、メッセージ欄に英数字が入った状態になります。意味が分からなくても、書き換えずにそのまま送信してください。確定後のリマインドは、このLINEに届きます。"
                 : "ご希望を受け付けました。スタッフよりLINEにて、予約確定のご連絡をいたします。"}
             </p>
+            {byPhone ? <LineSendGuide /> : null}
             {byPhone && lineUrl ? (
               <a className="tb-line" href={lineUrl}>
                 公式LINEを追加する
@@ -279,6 +280,33 @@ export function BookingForm(props: {
         ) : null}
       </div>
     </main>
+  );
+}
+
+function LineSendGuide() {
+  return (
+    <figure className="tb-guide">
+      <svg viewBox="0 0 340 176" role="img" aria-label="追加するとメッセージ欄に英数字が入ります。書き換えずに、右の緑のボタンで送信してください。">
+        <rect width="340" height="176" rx="16" fill="#f7f4f2" />
+        <text x="16" y="28" fill="#6d564c" fontSize="13" fontWeight="700">
+          追加すると、入力欄はこうなります
+        </text>
+        <rect x="12" y="44" width="316" height="58" rx="29" fill="#fff" stroke="#e4e4e4" />
+        <text x="28" y="79" fill="#222" fontSize="18" fontWeight="800">
+          TB-XXXXXXXX
+        </text>
+        <circle cx="294" cy="73" r="18" fill="#06c755" />
+        <path d="M286 73h12M293 67l7 6-7 6" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M294 148v-28" fill="none" stroke="#06c755" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M288 126l6-7 6 7" fill="none" stroke="#06c755" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <text x="16" y="132" fill="#2a211c" fontSize="13" fontWeight="800">
+          入っている英数字は、そのまま
+        </text>
+        <text x="16" y="158" fill="#06c755" fontSize="14" fontWeight="800">
+          緑のボタンで送信
+        </text>
+      </svg>
+    </figure>
   );
 }
 
@@ -406,6 +434,8 @@ const css = `
 .tb-features svg { display: block; width: 22px; height: 22px; margin: 0 auto 4px; color: #9d2433; }
 .tb-next { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 54px; margin-top: 16px; border: 0; border-radius: 999px; background: #9d2433; color: #fff; font-size: 16px; font-weight: 800; }
 .tb-line { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 54px; margin-top: 16px; border-radius: 999px; background: #06c755; color: #fff; font-size: 16px; font-weight: 800; text-decoration: none; box-sizing: border-box; }
+.tb-guide { margin: 14px 0 0; }
+.tb-guide svg { display: block; width: 100%; height: auto; }
 .tb-next:disabled { background: #c7a3a8; }
 .tb-next svg { width: 18px; height: 18px; }
 .tb-back { display: block; width: 100%; margin-top: 10px; border: 0; background: transparent; color: #8a7b74; font-size: 13px; font-weight: 700; }
