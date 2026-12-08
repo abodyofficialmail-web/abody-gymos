@@ -69,15 +69,31 @@ const WHEN_LABEL: Record<TrialWhen, string> = {
 };
 
 export function emptyTrialSurveyState(): TrialSurveyState {
-  return { step: "gender", concerns: [], triggers: [] };
+  return { step: "concern", concerns: [], triggers: [] };
 }
 
 export function concernLabel(gender: TrialGender | undefined, code: TrialConcern): string {
   if (code === "d") return "ダイエット";
-  if (code === "b") return gender === "f" ? "筋力アップ" : "バルクアップ";
+  if (code === "b") {
+    if (gender === "f") return "筋力アップ";
+    if (gender === "m") return "バルクアップ";
+    return "バルクアップ・筋力アップ";
+  }
   if (code === "p") return "姿勢・機能改善";
   if (code === "h") return "トレーニングの習慣化ができない";
   return "その他";
+}
+
+export function trialStretchCouponText(): string {
+  return [
+    "クーポンをお渡しします🎁",
+    "",
+    "パーソナルストレッチ30分",
+    "通常4,400円 → 1,100円",
+    "",
+    "12月29日（火）までのご来店で使えます。",
+    "このトークをスタッフに見せてください。",
+  ].join("\n");
 }
 
 export function sendsBookingForm(when: TrialWhen | undefined): boolean {
@@ -151,7 +167,7 @@ export function applySurveyText(
   if (!note) {
     return { state, messages: [textMessage("その他の内容を、ひとことで送ってください。")] };
   }
-  const next: TrialSurveyState = { ...state, otherText: note, step: "period" };
+  const next: TrialSurveyState = { ...state, otherText: note, step: afterConcern(state) };
   return { state: next, messages: [questionCard(next, ctx)] };
 }
 
@@ -169,7 +185,7 @@ export function applyMultiSubmit(
       const next: TrialSurveyState = { ...state, concerns, step: "other" };
       return { ok: true, state: next, messages: [textMessage("その他の内容を、ひとことで送ってください。")] };
     }
-    const next: TrialSurveyState = { ...state, concerns, otherText: note || undefined, step: "period" };
+    const next: TrialSurveyState = { ...state, concerns, otherText: note || undefined, step: afterConcern(state) };
     return { ok: true, state: next, messages: [questionCard(next, ctx)] };
   }
   if (state.step === "trigger") {
@@ -235,7 +251,7 @@ function confirmMulti(
       const next: TrialSurveyState = { ...state, step: "other" };
       return { state: next, messages: [textMessage("その他の内容を、ひとことで送ってください。")] };
     }
-    const next: TrialSurveyState = { ...state, step: "period" };
+    const next: TrialSurveyState = { ...state, step: afterConcern(state) };
     return { state: next, messages: [questionCard(next, ctx)] };
   }
   if (state.triggers.length === 0) {
@@ -256,11 +272,15 @@ function applyPick(
   ctx: SurveyLinkContext
 ): { state: TrialSurveyState; messages: LineOutbound[] } | null {
   if (state.step === "gender" && (value === "m" || value === "f")) {
+    if (state.concerns.length > 0 || state.exp || state.when) {
+      const next: TrialSurveyState = { ...state, gender: value, step: "done" };
+      return { state: next, messages: completionMessages(next, ctx) };
+    }
     const next: TrialSurveyState = { ...state, gender: value, step: "exp" };
     return { state: next, messages: [questionCard(next, ctx)] };
   }
   if (state.step === "exp" && (value === "0" || value === "1" || value === "2")) {
-    const next: TrialSurveyState = { ...state, exp: value, step: "concern" };
+    const next: TrialSurveyState = { ...state, exp: value, step: state.concerns.length > 0 ? "period" : "concern" };
     return { state: next, messages: [questionCard(next, ctx)] };
   }
   if (state.step === "period" && isPeriod(value)) {
@@ -268,16 +288,59 @@ function applyPick(
     return { state: next, messages: [questionCard(next, ctx)] };
   }
   if (state.step === "when" && isWhen(value)) {
-    const next: TrialSurveyState = { ...state, when: value, step: "done" };
-    return { state: next, messages: completionMessages(next, ctx) };
+    if (state.gender) {
+      const next: TrialSurveyState = { ...state, when: value, step: "done" };
+      return { state: next, messages: completionMessages(next, ctx) };
+    }
+    const next: TrialSurveyState = { ...state, when: value, step: "gender" };
+    return { state: next, messages: [questionCard(next, ctx)] };
   }
   return null;
+}
+
+function afterConcern(state: TrialSurveyState): TrialStep {
+  return state.exp ? "period" : "exp";
+}
+
+function concernAnsweredBeforeGender(state: TrialSurveyState): boolean {
+  if (state.step === "gender") return Boolean(state.exp || state.when || state.concerns.length > 0);
+  if (state.gender && state.concerns.length === 0 && state.step === "exp") return false;
+  if (state.gender && state.exp && state.step === "concern") return false;
+  if (state.gender && state.exp && state.concerns.length > 0 && state.step !== "gender") return false;
+  return true;
+}
+
+function stepProgress(state: TrialSurveyState): string {
+  if (concernAnsweredBeforeGender(state)) {
+    const marks: Record<TrialStep, string> = {
+      concern: "1/6",
+      other: "1/6",
+      exp: "2/6",
+      period: "3/6",
+      trigger: "4/6",
+      when: "5/6",
+      gender: "6/6",
+      done: "6/6",
+    };
+    return marks[state.step];
+  }
+  const marks: Record<TrialStep, string> = {
+    gender: "1/6",
+    exp: "2/6",
+    concern: "3/6",
+    other: "3/6",
+    period: "4/6",
+    trigger: "5/6",
+    when: "6/6",
+    done: "6/6",
+  };
+  return marks[state.step];
 }
 
 function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutbound {
   if (state.step === "gender") {
     return card(ctx.origin, {
-      step: "1/6",
+      step: stepProgress(state),
       title: "性別を教えてください。",
       state,
       buttons: [
@@ -288,7 +351,7 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
   }
   if (state.step === "exp") {
     return card(ctx.origin, {
-      step: "2/6",
+      step: stepProgress(state),
       title: "運動はどのくらいしていますか？",
       state,
       buttons: (["0", "1", "2"] as TrialExp[]).map((value) => ({ label: EXP_LABEL[value], value })),
@@ -296,7 +359,7 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
   }
   if (state.step === "concern") {
     return card(ctx.origin, {
-      step: "3/6",
+      step: stepProgress(state),
       title: "今の悩みを教えてください。",
       note: "当てはまるものを押すと✓が付きます。選んだら次へ。",
       state,
@@ -308,7 +371,7 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
   }
   if (state.step === "period") {
     return card(ctx.origin, {
-      step: "4/6",
+      step: stepProgress(state),
       title: "どれくらいの期間で変わりたいですか？",
       state,
       buttons: (["3m", "6m", "1y", "more"] as TrialPeriod[]).map((value) => ({ label: PERIOD_LABEL[value], value })),
@@ -316,7 +379,7 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
   }
   if (state.step === "trigger") {
     return card(ctx.origin, {
-      step: "5/6",
+      step: stepProgress(state),
       title: "Abodyが気になったきっかけを教えてください。",
       note: "当てはまるものを押すと✓が付きます。選んだら次へ。",
       state,
@@ -327,7 +390,7 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
     });
   }
   return card(ctx.origin, {
-    step: "6/6",
+    step: stepProgress(state),
     title: "いつからボディメイクやパーソナルをしたいですか？",
     state,
     buttons: (["now", "next", "think", "try"] as TrialWhen[]).map((value) => ({ label: WHEN_LABEL[value], value })),
@@ -459,11 +522,12 @@ function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): Li
   lines.push(`始める時期: ${state.when ? WHEN_LABEL[state.when] : ""}`);
   lines.push("");
   const url = trialBookingUrl(state, ctx);
+  const coupon = textMessage(trialStretchCouponText());
   if (!url) {
     lines.push("来月に合わせて、空きが出たタイミングでご案内します。");
-    return [textMessage(lines.join("\n"))];
+    return [textMessage(lines.join("\n")), coupon];
   }
-  return [textMessage(lines.join("\n")), trialBookingFormCard(ctx.storeName, url)];
+  return [textMessage(lines.join("\n")), coupon, trialBookingFormCard(ctx.storeName, url)];
 }
 
 function multiButton(label: string, value: string, selected: boolean): CardButton {

@@ -8,6 +8,8 @@ import {
   decodeSurveyState,
   encodeSurveyState,
   postbackData,
+  openingSurveyMessages,
+  trialStretchCouponText,
   isTrialBookingMenuTap,
   isTrialCampaignMenuTap,
   trialCampaignInterestMessages,
@@ -37,6 +39,35 @@ function stateAfter(encoded: string, action: string, value: string): TrialSurvey
 }
 
 describe("体験用アンケート", () => {
+  it("新しい質問は悩みから始まり、性別のあとにクーポンを渡す", () => {
+    const opening = openingSurveyMessages(ctx);
+    assert.match(JSON.stringify(opening[1]), /1\/6/);
+    assert.match(JSON.stringify(opening[1]), /今の悩みを教えてください/);
+    assert.match(JSON.stringify(opening[1]), /バルクアップ・筋力アップ/);
+    const concern = stateAfter("s=concern", "tog", "d");
+    const exercise = stateAfter(encodeSurveyState({ ...concern, step: "concern" }), "next", "");
+    assert.equal(exercise.step, "exp");
+    const period = stateAfter(encodeSurveyState(exercise), "pick", "0");
+    assert.equal(period.step, "period");
+    const trigger = stateAfter(encodeSurveyState({ ...period, period: "3m" }), "pick", "3m");
+    assert.equal(trigger.step, "trigger");
+    const when = stateAfter(encodeSurveyState({ ...trigger, triggers: ["r"] }), "next", "");
+    assert.equal(when.step, "when");
+    const genderCard = applySurveyPostback(encodeSurveyState(when), "pick", "now", ctx);
+    assert.equal(genderCard?.state.step, "gender");
+    assert.match(JSON.stringify(genderCard?.messages), /6\/6/);
+    const gender = genderCard!.state;
+    const done = applySurveyPostback(encodeSurveyState(gender), "pick", "f", ctx);
+    assert.equal(done?.state.step, "done");
+    assert.match(String(done?.messages[1]?.text), /通常4,400円 → 1,100円/);
+    assert.equal(done?.messages[1]?.text, trialStretchCouponText());
+    assert.match(JSON.stringify(done?.messages), /体験希望日時を選択する/);
+    const later = applySurveyPostback(encodeSurveyState({ ...gender, when: "next" }), "pick", "m", ctx);
+    assert.match(String(later?.messages[0]?.text), /来月に合わせて/);
+    assert.match(String(later?.messages[1]?.text), /1,100円/);
+    assert.equal(later?.messages.length, 2);
+  });
+
   it("性別の次に運動経験を聞き、女性の悩みは筋力アップと出る", () => {
     const gender = stateAfter("s=gender", "pick", "f");
     assert.equal(gender.step, "exp");
@@ -62,7 +93,9 @@ describe("体験用アンケート", () => {
     const off = applySurveyPostback(encodeSurveyState(both.state), "tog", "d", ctx);
     assert.deepEqual(off?.state.concerns, ["p"]);
     const next = applySurveyPostback(encodeSurveyState(both.state), "next", "", ctx);
-    assert.equal(next?.state.step, "period");
+    assert.equal(next?.state.step, "exp");
+    const oldNext = applySurveyPostback(encodeSurveyState({ ...both.state, exp: "0" }), "next", "", ctx);
+    assert.equal(oldNext?.state.step, "period");
     const other = applySurveyPostback(encodeSurveyState({ ...state, concerns: ["o"] }), "next", "", ctx);
     assert.equal(other?.state.step, "other");
     const empty = applySurveyPostback(encodeSurveyState(state), "next", "", ctx);
@@ -74,7 +107,7 @@ describe("体験用アンケート", () => {
     const submitted = applyMultiSubmit(state, ["d", "o"], "腰が痛い", ctx);
     assert.equal(submitted.ok, true);
     if (!submitted.ok) return;
-    assert.equal(submitted.state.step, "period");
+    assert.equal(submitted.state.step, "exp");
     assert.deepEqual(submitted.state.concerns, ["d", "o"]);
     assert.equal(submitted.state.otherText, "腰が痛い");
     const missing = applyMultiSubmit({ ...state, step: "concern" }, ["o"], "", ctx);
@@ -82,9 +115,15 @@ describe("体験用アンケート", () => {
     if (missing.ok) assert.equal(missing.state.step, "other");
   });
 
-  it("その他の一文の次は期間のカード", () => {
+  it("その他の一文の次は、悩みが先のときは運動、運動のあとのときは期間", () => {
+    const exercise = applySurveyText(
+      { step: "other", concerns: ["o"], otherText: undefined, triggers: [] },
+      "腰が痛い",
+      ctx
+    );
+    assert.equal(exercise?.state.step, "exp");
     const period = applySurveyText(
-      { step: "other", gender: "m", concerns: ["o"], otherText: undefined, triggers: [] },
+      { step: "other", gender: "m", exp: "0", concerns: ["o"], otherText: undefined, triggers: [] },
       "腰が痛い",
       ctx
     );
@@ -99,7 +138,8 @@ describe("体験用アンケート", () => {
     const later = applySurveyPostback("s=when&g=f&e=0&c=d&p=3m&t=r", "pick", "next", ctx);
     assert.equal(later?.state.step, "done");
     assert.match(String(later?.messages[0]?.text), /来月に合わせて/);
-    assert.equal(later?.messages.length, 1);
+    assert.equal(later?.messages.length, 2);
+    assert.match(String(later?.messages[1]?.text), /1,100円/);
     const book = applySurveyPostback("s=when&g=f&e=0&c=d&p=3m&t=r", "pick", "now", ctx);
     assert.equal(book?.state.step, "done");
     assert.match(JSON.stringify(book?.messages), /体験希望日時を選択する/);

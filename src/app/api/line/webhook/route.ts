@@ -14,6 +14,7 @@ import {
   encodeSurveyState,
   isTrialBookingMenuTap,
   isTrialCampaignMenuTap,
+  emptyTrialSurveyState,
   openingSurveyMessages,
   trialBookingMenuMessages,
   trialCampaignDeclineText,
@@ -430,7 +431,7 @@ export async function POST(request: Request) {
         }
         if (event.type === "follow" && event.replyToken) {
           try {
-            await saveTrialSurveyState(supabase, userId, { step: "gender", concerns: [], triggers: [] });
+            await saveTrialSurveyState(supabase, userId, emptyTrialSurveyState());
             await replyLineMessages(detected.token, event.replyToken, openingSurveyMessages(trialSurveyContext(userId, trialChannel)));
           } catch (e) {
             console.error("trial survey opening failed", e);
@@ -481,7 +482,7 @@ export async function POST(request: Request) {
         } else if (text && saved?.step === "other") {
           next = applySurveyText(saved, text, surveyCtx);
         } else if (text && !saved) {
-          next = { state: { step: "gender", concerns: [], triggers: [] }, messages: openingSurveyMessages(surveyCtx) };
+          next = { state: emptyTrialSurveyState(), messages: openingSurveyMessages(surveyCtx) };
         } else if (text && saved && saved.step !== "done") {
           next = applySurveyPostback(encodeSurveyState(saved), "show", "", surveyCtx) ?? {
             state: saved,
