@@ -43,6 +43,8 @@ describe("体験用アンケート", () => {
     const opening = openingSurveyMessages(ctx);
     assert.match(JSON.stringify(opening[1]), /1\/6/);
     assert.match(JSON.stringify(opening[1]), /今の悩みを教えてください/);
+    assert.match(JSON.stringify(opening[1]), /trial-survey-images\/concern-v2.jpg/);
+    assert.match(JSON.stringify(opening[1]), /16:9/);
     assert.match(JSON.stringify(opening[1]), /バルクアップ・筋力アップ/);
     const concern = stateAfter("s=concern", "tog", "d");
     const exercise = stateAfter(encodeSurveyState({ ...concern, step: "concern" }), "next", "");
@@ -79,7 +81,11 @@ describe("体験用アンケート", () => {
     assert.equal(card?.state.step, "concern");
     assert.deepEqual(card?.state.concerns, ["d"]);
     assert.match(JSON.stringify(card?.messages), /✓ ダイエット/);
-    assert.match(JSON.stringify(card?.messages), /trial-survey-images\/concern.jpg/);
+    assert.match(JSON.stringify(card?.messages), /trial-survey-images\/concern-v2.jpg/);
+    const femaleExp = applySurveyPostback("s=gender", "pick", "f", ctx);
+    assert.match(JSON.stringify(femaleExp?.messages), /trial-survey-images\/exp-v2.jpg/);
+    const maleExp = applySurveyPostback("s=gender", "pick", "m", ctx);
+    assert.match(JSON.stringify(maleExp?.messages), /trial-survey-images\/exp-m.jpg/);
     assert.doesNotMatch(JSON.stringify(card?.messages), /まとめて選ぶ/);
   });
 

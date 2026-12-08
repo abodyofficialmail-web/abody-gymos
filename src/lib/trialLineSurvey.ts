@@ -32,12 +32,12 @@ export type SurveyLinkContext = {
 };
 
 const STEP_IMAGE: Partial<Record<TrialStep, string>> = {
-  gender: "/trial-survey-images/gender.jpg",
-  exp: "/trial-survey-images/exp.jpg",
-  concern: "/trial-survey-images/concern.jpg",
-  period: "/trial-survey-images/period.jpg",
-  trigger: "/trial-survey-images/trigger.jpg",
-  when: "/trial-survey-images/when.jpg",
+  gender: "/trial-survey-images/gender-v2.jpg",
+  exp: "/trial-survey-images/exp-v2.jpg",
+  concern: "/trial-survey-images/concern-v2.jpg",
+  period: "/trial-survey-images/period-v2.jpg",
+  trigger: "/trial-survey-images/trigger-v2.jpg",
+  when: "/trial-survey-images/when-v2.jpg",
 };
 
 const CONCERN_ORDER: TrialConcern[] = ["d", "b", "p", "h", "o"];
@@ -584,7 +584,7 @@ function card(
       action,
     });
   }
-  const imagePath = STEP_IMAGE[input.state.step];
+  const imagePath = surveyImagePath(input.state);
   return {
     type: "flex",
     altText: input.title,
@@ -595,13 +595,18 @@ function card(
             type: "image",
             url: `${origin}${imagePath}`,
             size: "full",
-            aspectRatio: "20:13",
+            aspectRatio: "16:9",
             aspectMode: "cover",
           }
         : undefined,
       body: { type: "box", layout: "vertical", contents },
     },
   };
+}
+
+function surveyImagePath(state: TrialSurveyState): string | undefined {
+  if (state.step === "exp" && state.gender === "m") return "/trial-survey-images/exp-m.jpg";
+  return STEP_IMAGE[state.step];
 }
 
 function textMessage(text: string): LineOutbound {
