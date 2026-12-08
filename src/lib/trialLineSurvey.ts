@@ -306,7 +306,7 @@ function concernAnsweredBeforeGender(state: TrialSurveyState): boolean {
   if (state.step === "gender") return Boolean(state.exp || state.when || state.concerns.length > 0);
   if (state.gender && state.concerns.length === 0 && state.step === "exp") return false;
   if (state.gender && state.exp && state.step === "concern") return false;
-  if (state.gender && state.exp && state.concerns.length > 0 && state.step !== "gender") return false;
+  if (state.gender && state.exp && state.concerns.length > 0) return false;
   return true;
 }
 
