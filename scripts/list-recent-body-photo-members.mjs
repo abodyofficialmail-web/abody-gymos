@@ -6,10 +6,24 @@
  *       - updated_at または created_at が期間内（記録の更新）
  *       - photo_date が期間内（撮影日）
  *
+ * このリポジトリは公開されている。氏名・会員番号は標準出力に出さず、
+ * 件数だけを平文にし、一覧本体は公開鍵で暗号化する。
+ *
  * node scripts/list-recent-body-photo-members.mjs
  */
+import { createCipheriv, publicEncrypt, randomBytes, constants } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { fetchAllChecked } from "./lib/supabaseFetchAll.mjs";
+
+const PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs1q0ojXLqlJuMEukm0B5
+SRxsIVcgx1LTxaadQTtIxD+Cj8f8zN/Hh+4hdB+flUznUuJZ7gqlNivS9NuUq9O1
+lauyFwFxc41soMdwvr9qn05ef3Q+vKpdxuwAl2bGOuptHAqT2gR1zEPF0geaP7ky
+Itn4vQh3ynkyYfF9Sdp+tg1ADP3EacdMPCNFzIh8aZL68lArK7sS+6tzZYd8gXwr
+sniBUth3TLLGbc9amJXGbuy7l+aOsxAwXXxDVeyNzT0LQVsT/6IJ7S9aQuUF03OY
+hnUo93CzmX4tE/okVkydq2WnTf7X0E00YdZwVZz9mOGgHRBH4GtPAyd3I0IpME/G
+LwIDAQAB
+-----END PUBLIC KEY-----`;
 
 const WINDOW_FROM_YMD = "2026-11-08";
 const WINDOW_TO_YMD = "2026-12-08";
@@ -85,6 +99,29 @@ function planLabel(plan) {
 function storeRank(name) {
   const i = STORE_ORDER.indexOf(name);
   return i === -1 ? STORE_ORDER.length : i;
+}
+
+function encryptPayload(payload) {
+  const aesKey = randomBytes(32);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", aesKey, iv);
+  const data = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const encryptedKey = publicEncrypt(
+    { key: PUBLIC_KEY, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+    aesKey,
+  );
+  return Buffer.from(
+    JSON.stringify({
+      alg: "RSA-OAEP-SHA256+AES-256-GCM",
+      key: encryptedKey.toString("base64"),
+      iv: iv.toString("base64"),
+      tag: tag.toString("base64"),
+      data: data.toString("base64"),
+    }),
+  )
+    .toString("hex")
+    .replace(/.{1,64}/g, "$&\n");
 }
 
 function angleLabels(row) {
@@ -219,35 +256,23 @@ async function main() {
     members,
   };
 
+  const firstCount = members.filter((m) => m.sets.some((s) => s.firstPhoto)).length;
   console.log(
-    `期間: ${WINDOW_FROM_YMD}〜${WINDOW_TO_YMD}（日本時間） / 会員 ${members.length}名 / 写真セット ${payload.counts.sets}件 / 全セット ${setsResult.count}件`,
+    JSON.stringify({
+      window: `${WINDOW_FROM_YMD}..${WINDOW_TO_YMD}`,
+      timezone: "Asia/Tokyo",
+      members: members.length,
+      sets: payload.counts.sets,
+      firstPhotoMembers: firstCount,
+      byStore,
+      byStatus,
+      photoSetsTotal: setsResult.count,
+      fetched: payload.fetch,
+    }),
   );
-  console.log(`店舗別: ${JSON.stringify(byStore)}`);
-  console.log(`在籍状態: ${JSON.stringify(byStatus)}`);
-  console.log("");
-  console.log("会員番号\t氏名\t店舗\t状態\tプラン\t最新撮影日\t最終更新\t枚数\t角度\t初回\t登録者");
-  for (const m of members) {
-    const set = m.sets[0];
-    console.log(
-      [
-        m.memberCode,
-        m.name,
-        m.store,
-        m.status,
-        m.plan,
-        m.latestPhotoDate,
-        m.latestUpdatedAt,
-        `${set.angleCount}/4`,
-        set.angles.join("・"),
-        set.firstPhoto ? "初回" : "更新",
-        set.trainer,
-      ].join("\t"),
-    );
-  }
-
-  console.log("BODY_PHOTO_MEMBERS_JSON_START");
-  console.log(JSON.stringify(payload));
-  console.log("BODY_PHOTO_MEMBERS_JSON_END");
+  console.log("ENCRYPTED_MEMBER_LIST_BEGIN");
+  process.stdout.write(encryptPayload(payload));
+  console.log("ENCRYPTED_MEMBER_LIST_END");
 }
 
 main().catch((e) => {
