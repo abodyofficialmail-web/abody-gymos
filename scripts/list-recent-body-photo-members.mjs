@@ -101,6 +101,30 @@ function storeRank(name) {
   return i === -1 ? STORE_ORDER.length : i;
 }
 
+function isTestMember(member) {
+  if (!member) return false;
+  const name = `${member.name ?? ""}${member.display_name ?? ""}`.replace(/\s/g, "");
+  return /テスト/.test(name);
+}
+
+/** 未来店・当日キャンセルとして残した予約は来店にしない。 */
+function isConsumedCancel(notes) {
+  const text = String(notes ?? "");
+  return /karte_consumed_cancel=(no_show|same_day)/.test(text) || /same_day_cancel=no_show/.test(text);
+}
+
+function rate(numerator, denominator) {
+  if (!denominator) return null;
+  const ratio = numerator / denominator;
+  return {
+    numerator,
+    denominator,
+    ratio,
+    percent: Math.round(ratio * 1000) / 10,
+    wari: Math.round(ratio * 100) / 10,
+  };
+}
+
 function encryptPayload(payload) {
   const aesKey = randomBytes(32);
   const iv = randomBytes(12);
@@ -138,7 +162,8 @@ async function main() {
 
   const supabase = createClient(url, key, { auth: { persistSession: false } });
 
-  const [setsResult, membersResult, trainersResult, storesResult] = await Promise.all([
+  const nowMs = Date.now();
+  const [setsResult, membersResult, trainersResult, storesResult, reservationsResult] = await Promise.all([
     fetchAllChecked(
       supabase,
       "member_body_photo_sets",
@@ -155,6 +180,18 @@ async function main() {
     ),
     fetchAllChecked(supabase, "trainers", "id, display_name", undefined, "trainers"),
     fetchAllChecked(supabase, "stores", "id, name", undefined, "stores"),
+    fetchAllChecked(
+      supabase,
+      "reservations",
+      "id, member_id, store_id, start_at, status, notes",
+      (q) =>
+        q
+          .gte("start_at", "2026-11-08T00:00:00+09:00")
+          .lt("start_at", "2026-12-09T00:00:00+09:00")
+          .neq("status", "cancelled")
+          .not("member_id", "is", null),
+      "reservations.window",
+    ),
   ]);
 
   const memberById = Object.fromEntries(membersResult.rows.map((m) => [m.id, m]));
@@ -206,6 +243,7 @@ async function main() {
     const store = member ? (storeById[member.store_id] ?? "店舗不明") : "会員不明";
     const latest = matched[0];
     members.push({
+      id: memberId,
       memberCode: member?.member_code ?? "",
       name: member ? memberName(member) : "",
       store,
@@ -233,6 +271,62 @@ async function main() {
     byStatus[m.status] = (byStatus[m.status] ?? 0) + 1;
   }
 
+  const photographedIds = new Set(members.filter((m) => !isTestMember(memberById[m.id])).map((m) => m.id));
+  const visitStats = {
+    reservationRows: 0,
+    notStarted: 0,
+    consumedCancel: 0,
+    testMembers: 0,
+  };
+  const visitsByMember = new Map();
+  for (const row of reservationsResult.rows) {
+    if (isConsumedCancel(row.notes)) {
+      visitStats.consumedCancel += 1;
+      continue;
+    }
+    const startMs = new Date(row.start_at).getTime();
+    if (!Number.isFinite(startMs) || startMs > nowMs) {
+      visitStats.notStarted += 1;
+      continue;
+    }
+    const member = memberById[row.member_id];
+    if (isTestMember(member)) {
+      visitStats.testMembers += 1;
+      continue;
+    }
+    visitStats.reservationRows += 1;
+    const current = visitsByMember.get(row.member_id) ?? { reservations: 0, storeIds: new Set() };
+    current.reservations += 1;
+    if (row.store_id) current.storeIds.add(row.store_id);
+    visitsByMember.set(row.member_id, current);
+  }
+
+  const storeBuckets = new Map();
+  const ensureBucket = (store) => {
+    const found = storeBuckets.get(store);
+    if (found) return found;
+    const created = { visitors: 0, photographed: 0 };
+    storeBuckets.set(store, created);
+    return created;
+  };
+  let photographedVisitors = 0;
+  for (const [memberId, visit] of visitsByMember) {
+    const member = memberById[memberId];
+    const store = member ? (storeById[member.store_id] ?? "店舗不明") : "会員不明";
+    const bucket = ensureBucket(store);
+    bucket.visitors += 1;
+    if (photographedIds.has(memberId)) {
+      bucket.photographed += 1;
+      photographedVisitors += 1;
+    }
+    visit.homeStore = store;
+  }
+  const photographedWithoutVisit = [...photographedIds].filter((id) => !visitsByMember.has(id)).length;
+  const byStoreRate = [...storeBuckets.entries()]
+    .map(([store, bucket]) => ({ store, ...bucket, ...rate(bucket.photographed, bucket.visitors) }))
+    .sort((a, b) => storeRank(a.store) - storeRank(b.store) || a.store.localeCompare(b.store, "ja"));
+  const visitRate = rate(photographedVisitors, visitsByMember.size);
+
   const payload = {
     window: {
       from: WINDOW_FROM_YMD,
@@ -247,11 +341,26 @@ async function main() {
       byStore,
       byStatus,
     },
+    visitRate: {
+      rule: "期間内に開始済みの予約。キャンセル・未来店・当日キャンセル・未開始・テスト会員を除き、同一会員は1人。分子はそのうち期間内に体型写真がある人。",
+      ...visitRate,
+      reservationRows: visitStats.reservationRows,
+      uniqueVisitors: visitsByMember.size,
+      photographedVisitors,
+      photographedWithoutVisit,
+      excluded: {
+        consumedCancel: visitStats.consumedCancel,
+        notStarted: visitStats.notStarted,
+        testReservationRows: visitStats.testMembers,
+      },
+      byStore: byStoreRate,
+    },
     fetch: {
       photoSets: { count: setsResult.count, fetched: setsResult.fetched },
       members: { count: membersResult.count, fetched: membersResult.fetched },
       trainers: { count: trainersResult.count, fetched: trainersResult.fetched },
       stores: { count: storesResult.count, fetched: storesResult.fetched },
+      reservations: { count: reservationsResult.count, fetched: reservationsResult.fetched },
     },
     members,
   };
@@ -267,6 +376,7 @@ async function main() {
       byStore,
       byStatus,
       photoSetsTotal: setsResult.count,
+      visitRate: payload.visitRate,
       fetched: payload.fetch,
     }),
   );
