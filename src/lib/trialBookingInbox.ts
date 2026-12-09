@@ -8,6 +8,8 @@ const KIND_LABEL: Record<string, string> = {
   stretch: "ストレッチ",
   both: "トレーニングとストレッチ",
   either: "トレーニングとストレッチ",
+  personal: "パーソナルの無料体験のみ予約する",
+  coupon: "クーポンを利用して予約する（ストレッチ30分 1,100円）",
 };
 
 export type TrialBookingRow = {

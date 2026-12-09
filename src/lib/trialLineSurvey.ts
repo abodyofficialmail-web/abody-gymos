@@ -96,6 +96,32 @@ export function trialStretchCouponText(): string {
   ].join("\n");
 }
 
+export function trialStretchCouponCard(): LineOutbound {
+  return {
+    type: "flex",
+    altText: "クーポン パーソナルストレッチ30分 通常4,400円 → 1,100円",
+    contents: {
+      type: "bubble",
+      body: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: "#fff8f6",
+        paddingAll: "20px",
+        contents: [
+          { type: "text", text: "COUPON", size: "xs", weight: "bold", color: "#9d2433" },
+          { type: "text", text: "クーポンをお渡しします", weight: "bold", size: "md", wrap: true, margin: "sm" },
+          { type: "text", text: "パーソナルストレッチ30分", weight: "bold", size: "xl", wrap: true, margin: "lg" },
+          { type: "text", text: "通常 4,400円", size: "sm", color: "#9ca3af", decoration: "line-through", margin: "lg" },
+          { type: "text", text: "1,100円", weight: "bold", size: "xxl", color: "#9d2433", margin: "sm" },
+          { type: "separator", margin: "lg", color: "#f0d5d8" },
+          { type: "text", text: "12月29日（火）までのご来店で使えます。", size: "sm", wrap: true, margin: "lg" },
+          { type: "text", text: "このトークをスタッフに見せてください。", size: "xs", color: "#6B7280", wrap: true, margin: "md" },
+        ],
+      },
+    },
+  };
+}
+
 export function sendsBookingForm(when: TrialWhen | undefined): boolean {
   return when === "now" || when === "think" || when === "try";
 }
@@ -397,11 +423,16 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
   });
 }
 
-export function trialBookingUrl(state: TrialSurveyState, ctx: SurveyLinkContext): string | null {
+export function trialBookingUrl(
+  state: TrialSurveyState,
+  ctx: SurveyLinkContext,
+  options?: { coupon?: boolean }
+): string | null {
   if (!sendsBookingForm(state.when)) return null;
   const encoded = encodeSurveyState({ ...state, step: "done" });
   const sig = signSurveyLink(ctx.userId, encoded, ctx.secret);
   const params = new URLSearchParams({ u: ctx.userId, s: encoded, sig, ch: ctx.channelKey });
+  if (options?.coupon) params.set("offer", "coupon");
   return `${ctx.origin}/trial-booking?${params}`;
 }
 
@@ -521,8 +552,8 @@ function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): Li
   lines.push(`きっかけ: ${state.triggers.map((code) => TRIGGER_LABEL[code]).join("、")}`);
   lines.push(`始める時期: ${state.when ? WHEN_LABEL[state.when] : ""}`);
   lines.push("");
-  const url = trialBookingUrl(state, ctx);
-  const coupon = textMessage(trialStretchCouponText());
+  const url = trialBookingUrl(state, ctx, { coupon: true });
+  const coupon = trialStretchCouponCard();
   if (!url) {
     lines.push("来月に合わせて、空きが出たタイミングでご案内します。");
     return [textMessage(lines.join("\n")), coupon];

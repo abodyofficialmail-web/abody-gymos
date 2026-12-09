@@ -9,7 +9,6 @@ import {
   encodeSurveyState,
   postbackData,
   openingSurveyMessages,
-  trialStretchCouponText,
   isTrialBookingMenuTap,
   isTrialCampaignMenuTap,
   trialCampaignInterestMessages,
@@ -61,12 +60,16 @@ describe("体験用アンケート", () => {
     const gender = genderCard!.state;
     const done = applySurveyPostback(encodeSurveyState(gender), "pick", "f", ctx);
     assert.equal(done?.state.step, "done");
-    assert.match(String(done?.messages[1]?.text), /通常4,400円 → 1,100円/);
-    assert.equal(done?.messages[1]?.text, trialStretchCouponText());
+    assert.equal(done?.messages[1]?.type, "flex");
+    assert.match(JSON.stringify(done?.messages[1]), /通常 4,400円/);
+    assert.match(JSON.stringify(done?.messages[1]), /1,100円/);
+    assert.match(JSON.stringify(done?.messages[1]), /このトークをスタッフに見せてください/);
     assert.match(JSON.stringify(done?.messages), /体験希望日時を選択する/);
+    assert.match(JSON.stringify(done?.messages), /offer=coupon/);
     const later = applySurveyPostback(encodeSurveyState({ ...gender, when: "next" }), "pick", "m", ctx);
     assert.match(String(later?.messages[0]?.text), /来月に合わせて/);
-    assert.match(String(later?.messages[1]?.text), /1,100円/);
+    assert.equal(later?.messages[1]?.type, "flex");
+    assert.match(JSON.stringify(later?.messages[1]), /1,100円/);
     assert.equal(later?.messages.length, 2);
   });
 
@@ -145,12 +148,15 @@ describe("体験用アンケート", () => {
     assert.equal(later?.state.step, "done");
     assert.match(String(later?.messages[0]?.text), /来月に合わせて/);
     assert.equal(later?.messages.length, 2);
-    assert.match(String(later?.messages[1]?.text), /1,100円/);
+    assert.equal(later?.messages[1]?.type, "flex");
+    assert.match(JSON.stringify(later?.messages[1]), /1,100円/);
     const book = applySurveyPostback("s=when&g=f&e=0&c=d&p=3m&t=r", "pick", "now", ctx);
     assert.equal(book?.state.step, "done");
     assert.match(JSON.stringify(book?.messages), /体験希望日時を選択する/);
     assert.match(JSON.stringify(book?.messages), /上野店 無料体験予約/);
     assert.match(String(trialBookingUrl(book!.state, ctx)), /\/trial-booking\?/);
+    assert.doesNotMatch(String(trialBookingUrl(book!.state, ctx)), /offer=coupon/);
+    assert.match(JSON.stringify(book?.messages), /offer=coupon/);
   });
 
   it("カードのボタンデータは300文字以内で、選択リンクを検証できる", () => {

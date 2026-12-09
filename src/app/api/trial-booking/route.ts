@@ -6,6 +6,7 @@ import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { sendPlainEmail } from "@/lib/email";
 import { trialBookingReceiptLine, trialBookingThanksEmail } from "@/lib/trialBookingReceipt";
 import { isTrialEmail, makeTrialJoinCode, normalizeTrialEmail, trialJoinLinks } from "@/lib/trialBookingJoin";
+import { trialKindLabel } from "@/lib/trialBookingInbox";
 import { decodeSurveyState, sendsBookingForm, verifySurveyLink } from "@/lib/trialLineSurvey";
 
 export const runtime = "nodejs";
@@ -46,8 +47,8 @@ export async function POST(request: Request) {
   const name = String(body?.name ?? "").trim().slice(0, 40);
   const phone = String(body?.phone ?? "").trim().replace(/[^\d]/g, "").slice(0, 13);
   const email = normalizeTrialEmail(String(body?.email ?? ""));
-  const kind = body?.kind === "stretch" || body?.kind === "both" || body?.kind === "either" ? body.kind : body?.kind === "training" ? "training" : "";
-  const kindText = kind === "stretch" ? "ストレッチ" : kind === "both" || kind === "either" ? "トレーニングとストレッチ" : kind === "training" ? "トレーニング" : "";
+  const kind = ["stretch", "both", "either", "training", "personal", "coupon"].includes(String(body?.kind ?? "")) ? String(body?.kind) : "";
+  const kindText = kind ? trialKindLabel(kind) : "";
   const parsed = (Array.isArray(body?.choices) ? body.choices : []).slice(0, 3).map(parseChoice);
   if (!name || !kindText || parsed.length !== 3 || parsed.some((choice) => !choice)) {
     return Response.json({ error: "お名前、体験内容、第1希望から第3希望までの日時を確認してください。" }, { status: 400 });

@@ -11,7 +11,20 @@ const KINDS = [
   { value: "both", label: "トレーニングとストレッチ" },
 ] as const;
 
-type Kind = (typeof KINDS)[number]["value"];
+const OFFER_KINDS = [
+  {
+    value: "coupon",
+    title: "クーポンを利用して予約する",
+    detail: "パーソナルストレッチ30分　1,100円（通常4,400円）",
+    note: "12月29日（火）までのご来店",
+  },
+  {
+    value: "personal",
+    title: "パーソナルの無料体験のみ予約する",
+    detail: "カウンセリング込み60分　0円",
+    note: "",
+  },
+] as const;
 type Choice = { date: string; time: string };
 
 function times() {
@@ -39,8 +52,12 @@ function formatChoice(choice: Choice) {
   return dt.setLocale("ja").toFormat("M/d（ccc） HH:mm");
 }
 
-function kindLabel(kind: Kind) {
-  return KINDS.find((item) => item.value === kind)?.label ?? "";
+function kindLabel(kind: string) {
+  return (
+    KINDS.find((item) => item.value === kind)?.label ??
+    OFFER_KINDS.find((item) => item.value === kind)?.title ??
+    ""
+  );
 }
 
 export function BookingForm(props: {
@@ -51,10 +68,12 @@ export function BookingForm(props: {
   storeName: string;
   contact?: "line" | "phone";
   storeSlug?: string;
+  offer?: "coupon";
 }) {
   const byPhone = props.contact === "phone";
+  const couponOffer = props.offer === "coupon" && !byPhone;
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [kind, setKind] = useState<Kind>("training");
+  const [kind, setKind] = useState(couponOffer ? "" : "training");
   const [choices, setChoices] = useState<Choice[]>(emptyChoices);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -91,7 +110,7 @@ export function BookingForm(props: {
   }
 
   function goInfo() {
-    const issue = scheduleError();
+    const issue = scheduleError() || (couponOffer && !kind ? "予約の種類を選んでください。" : "");
     setError(issue);
     if (issue) return;
     setStep(2);
@@ -157,19 +176,34 @@ export function BookingForm(props: {
             <p className="tb-step">STEP 1 / 3</p>
             <h1>ご都合の良い日時を第3希望までお選びください</h1>
             <p className="tb-lead">スケジュールを確認し、ご案内させていただきます！</p>
-            <div className="tb-kind">
-              <div className="tb-kind-head">
-                <span>体験内容（希望）</span>
-                <strong>料金0円</strong>
+            {couponOffer ? (
+              <div className="tb-offer">
+                {OFFER_KINDS.map((item) => (
+                  <label key={item.value} className={kind === item.value ? "is-on" : ""}>
+                    <input type="radio" name="kind" checked={kind === item.value} onChange={() => setKind(item.value)} />
+                    <span>
+                      <strong>{item.title}</strong>
+                      <em>{item.detail}</em>
+                      {item.note ? <small>{item.note}</small> : null}
+                    </span>
+                  </label>
+                ))}
               </div>
-              <p className="tb-duration">所要時間、カウンセリング込みで60分</p>
-              {KINDS.map((item) => (
-                <label key={item.value} className={kind === item.value ? "is-on" : ""}>
-                  <input type="radio" name="kind" checked={kind === item.value} onChange={() => setKind(item.value)} />
-                  {item.label}
-                </label>
-              ))}
-            </div>
+            ) : (
+              <div className="tb-kind">
+                <div className="tb-kind-head">
+                  <span>体験内容（希望）</span>
+                  <strong>料金0円</strong>
+                </div>
+                <p className="tb-duration">所要時間、カウンセリング込みで60分</p>
+                {KINDS.map((item) => (
+                  <label key={item.value} className={kind === item.value ? "is-on" : ""}>
+                    <input type="radio" name="kind" checked={kind === item.value} onChange={() => setKind(item.value)} />
+                    {item.label}
+                  </label>
+                ))}
+              </div>
+            )}
             {choices.map((choice, index) => (
               <div className="tb-choice" key={RANKS[index]}>
                 <p>{RANKS[index]}</p>
@@ -199,7 +233,7 @@ export function BookingForm(props: {
             ))}
             <Features />
             {choices.every((choice) => choice.date && choice.time) && scheduleError() ? <p className="tb-error">{scheduleError()}</p> : null}
-            <button type="button" className="tb-next" onClick={goInfo} disabled={Boolean(scheduleError())}>
+            <button type="button" className="tb-next" onClick={goInfo} disabled={Boolean(scheduleError()) || (couponOffer && !kind)}>
               次へ（お客様情報の入力）
               <ArrowIcon />
             </button>
@@ -424,6 +458,15 @@ const css = `
 .tb-kind label { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 4px; min-height: 36px; padding: 0 8px; border: 1px solid transparent; border-radius: 999px; color: #4d433e; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tb-kind label.is-on { border-color: #9d2433; color: #9d2433; }
 .tb-kind input { width: 14px; height: 14px; margin: 0; accent-color: #9d2433; }
+.tb-offer { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.tb-offer label { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border: 1px solid #f0e4df; border-radius: 12px; background: #fff; }
+.tb-offer label.is-on { border-color: #9d2433; background: #fff8f6; }
+.tb-offer input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: #9d2433; }
+.tb-offer span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tb-offer strong { color: #2a211c; font-size: 14px; line-height: 1.45; }
+.tb-offer label.is-on strong { color: #9d2433; }
+.tb-offer em { color: #6d625c; font-size: 12px; font-style: normal; font-weight: 700; line-height: 1.45; }
+.tb-offer small { color: #9a8d86; font-size: 11px; line-height: 1.45; }
 .tb-choice { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .tb-choice p { flex: 0 0 72px; margin: 0; border-radius: 8px; background: #9d2433; color: #fff; text-align: center; font-size: 13px; font-weight: 800; line-height: 40px; }
 .tb-choice label { position: relative; flex: 1 1 0; min-width: 0; }

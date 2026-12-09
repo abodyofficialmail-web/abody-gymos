@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default function TrialBookingPage({
   searchParams,
 }: {
-  searchParams: { u?: string; s?: string; sig?: string; ch?: string };
+  searchParams: { u?: string; s?: string; sig?: string; ch?: string; offer?: string };
 }) {
   const userId = String(searchParams.u ?? "");
   const encoded = String(searchParams.s ?? "");
@@ -22,5 +22,14 @@ export default function TrialBookingPage({
       </main>
     );
   }
-  return <BookingForm userId={userId} encoded={encoded} sig={sig} channelKey={channel.key} storeName={channel.storeName} />;
+  return (
+    <BookingForm
+      userId={userId}
+      encoded={encoded}
+      sig={sig}
+      channelKey={channel.key}
+      storeName={channel.storeName}
+      offer={searchParams.offer === "coupon" ? "coupon" : undefined}
+    />
+  );
 }
