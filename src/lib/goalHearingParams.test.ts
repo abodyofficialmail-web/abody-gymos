@@ -27,6 +27,16 @@ describe("signedPayloadDestination", () => {
     assert.equal(signedPayloadDestination(s), "/survey");
   });
 
+  it("routes the 2027 year review before goal hearing", () => {
+    const s = b64url({
+      kind: "year_review_2027",
+      member_id: "11111111-1111-1111-1111-111111111111",
+      invite_id: null,
+      exp: Date.now() + 1000,
+    });
+    assert.equal(signedPayloadDestination(s), "/year-review");
+  });
+
   it("routes pre-session survey payloads", () => {
     const s = b64url({
       reservation_id: "r",

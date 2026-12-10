@@ -5,6 +5,8 @@ import { MemberBookingHabits } from "@/components/karte/MemberBookingHabits";
 import { MemberReservationHistory } from "@/components/karte/MemberReservationHistory";
 import { MemberGoalHearingSection, splitGoalHearingNotes } from "@/components/karte/MemberGoalHearingSection";
 import { MemberGoalPhotoSection } from "@/components/karte/MemberGoalPhotoSection";
+import { MemberYearReviewSection } from "@/components/karte/MemberYearReviewSection";
+import { isYearReviewKarteContent } from "@/lib/yearReview2027";
 import { MemberNutritionTargetSection } from "@/components/karte/MemberNutritionTargetSection";
 import { WeightLogPanel } from "@/components/member/WeightLogPanel";
 import { isMemberWeightLogEnabled } from "@/lib/memberWeightLogRollout";
@@ -738,7 +740,15 @@ export function MemberDetailClient({
     firstWeekKoma: rows === null ? null : stopCounts.firstWeekKoma,
   });
 
-  const { hearingNotes, sessionNotes } = useMemo(() => splitGoalHearingNotes(notes), [notes]);
+  const { hearingNotes, sessionNotes: notesExceptHearing } = useMemo(() => splitGoalHearingNotes(notes), [notes]);
+  const yearReviewNotes = useMemo(
+    () => notesExceptHearing.filter((n) => isYearReviewKarteContent(n.content)),
+    [notesExceptHearing]
+  );
+  const sessionNotes = useMemo(
+    () => notesExceptHearing.filter((n) => !isYearReviewKarteContent(n.content)),
+    [notesExceptHearing]
+  );
   const filteredSessionNotes = useMemo(() => {
     if (!kartePartFilter) return sessionNotes;
     return sessionNotes.filter((n) => karteNoteHasPart(n.content, kartePartFilter, n.id, n.date));
@@ -2288,6 +2298,8 @@ export function MemberDetailClient({
         </KarteSwipePager>
       </section>
 
+      <MemberYearReviewSection memberId={memberId} />
+
       {/* 画面下固定: メニュー追加（スクロール不要） */}
       {karteStep === "edit" ? (
         <div
@@ -2416,10 +2428,10 @@ export function MemberDetailClient({
             ) : null}
 
             {notes === null ? <div className="text-sm text-slate-600">読み込み中…</div> : null}
-            {notes !== null && sessionNotes.length === 0 && hearingNotes.length === 0 ? (
+            {notes !== null && sessionNotes.length === 0 && hearingNotes.length === 0 && yearReviewNotes.length === 0 ? (
               <div className="text-sm text-slate-600">履歴がありません。</div>
             ) : null}
-            {notes !== null && sessionNotes.length === 0 && hearingNotes.length > 0 ? (
+            {notes !== null && sessionNotes.length === 0 && (hearingNotes.length > 0 || yearReviewNotes.length > 0) ? (
               <div className="text-sm text-slate-600">セッション記録はまだありません。</div>
             ) : null}
             {notes !== null && sessionNotes.length > 0 && filteredSessionNotes.length === 0 ? (

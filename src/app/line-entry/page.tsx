@@ -46,7 +46,7 @@ export default function LineEntryPage() {
       const q = toSurveyApiQuery(surveyParams);
       if (q) {
         const dest = surveyParams.s ? signedPayloadDestination(surveyParams.s) : null;
-        if (dest === "/goal-hearing" || dest === "/pre-session-survey") {
+        if (dest === "/goal-hearing" || dest === "/pre-session-survey" || dest === "/year-review") {
           window.location.replace(`${dest}?${q}`);
           return;
         }

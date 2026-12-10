@@ -651,6 +651,114 @@ export interface Database {
         };
         Relationships: [];
       };
+      year_review_2027_invites: {
+        Row: {
+          id: string;
+          member_id: string;
+          store_id: string | null;
+          expires_at: string;
+          line_sent_at: string | null;
+          responded_at: string | null;
+          client_note_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          member_id: string;
+          store_id?: string | null;
+          expires_at: string;
+          line_sent_at?: string | null;
+          responded_at?: string | null;
+          client_note_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          member_id?: string;
+          store_id?: string | null;
+          expires_at?: string;
+          line_sent_at?: string | null;
+          responded_at?: string | null;
+          client_note_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      year_review_2027_responses: {
+        Row: {
+          id: string;
+          invite_id: string | null;
+          member_id: string;
+          store_id: string | null;
+          client_note_id: string | null;
+          q1_change: string;
+          q2_changes: string[];
+          q2_other: string | null;
+          q3_goals: string[];
+          q3_other: string | null;
+          q4_detail: string | null;
+          q5_support: string[];
+          q5_other: string | null;
+          q6_photo_path: string | null;
+          q7_photo_note: string | null;
+          q8_likes: string[];
+          q8_other: string | null;
+          q9_improvements: string[];
+          q9_other: string | null;
+          q10_slots: string[];
+          q11_comment: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          invite_id?: string | null;
+          member_id: string;
+          store_id?: string | null;
+          client_note_id?: string | null;
+          q1_change: string;
+          q2_changes?: string[];
+          q2_other?: string | null;
+          q3_goals?: string[];
+          q3_other?: string | null;
+          q4_detail?: string | null;
+          q5_support?: string[];
+          q5_other?: string | null;
+          q6_photo_path?: string | null;
+          q7_photo_note?: string | null;
+          q8_likes?: string[];
+          q8_other?: string | null;
+          q9_improvements?: string[];
+          q9_other?: string | null;
+          q10_slots?: string[];
+          q11_comment?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          invite_id?: string | null;
+          member_id?: string;
+          store_id?: string | null;
+          client_note_id?: string | null;
+          q1_change?: string;
+          q2_changes?: string[];
+          q2_other?: string | null;
+          q3_goals?: string[];
+          q3_other?: string | null;
+          q4_detail?: string | null;
+          q5_support?: string[];
+          q5_other?: string | null;
+          q6_photo_path?: string | null;
+          q7_photo_note?: string | null;
+          q8_likes?: string[];
+          q8_other?: string | null;
+          q9_improvements?: string[];
+          q9_other?: string | null;
+          q10_slots?: string[];
+          q11_comment?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       member_weight_progress_ai_comments: {
         Row: {
           id: string;

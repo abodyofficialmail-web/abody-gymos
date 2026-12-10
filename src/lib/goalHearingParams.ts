@@ -70,11 +70,14 @@ export function captureGoalHearingParamsFromLocation(): GoalHearingUrlParams | n
 }
 
 /** 署名ペイロードを検証せず、どの画面へ送るべきかだけ見る */
-export function signedPayloadDestination(s: string): "/goal-hearing" | "/pre-session-survey" | "/survey" | null {
+export function signedPayloadDestination(
+  s: string
+): "/goal-hearing" | "/pre-session-survey" | "/survey" | "/year-review" | null {
   try {
     const b64 = s.replace(/-/g, "+").replace(/_/g, "/");
     const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
     const json = JSON.parse(atob(padded)) as Record<string, unknown>;
+    if (json.kind === "year_review_2027" && typeof json.member_id === "string") return "/year-review";
     if (typeof json.reservation_id === "string") return "/pre-session-survey";
     if (typeof json.session_date === "string" && typeof json.trainer_id === "string") return "/survey";
     if (typeof json.member_id === "string" && "invite_id" in json) return "/goal-hearing";
