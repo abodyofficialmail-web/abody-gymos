@@ -18,6 +18,7 @@ import {
   trialBookingMenuMessages,
   trialBookingMenuText,
   trialBookingUrl,
+  trialBroadcastText,
   verifySurveyLink,
   signSurveyLink,
   type TrialSurveyState,
@@ -38,6 +39,15 @@ function stateAfter(encoded: string, action: string, value: string): TrialSurvey
 }
 
 describe("体験用アンケート", () => {
+  it("配信文は寒い日の案内で、アンケートの案内で終わる", () => {
+    const text = trialBroadcastText();
+    assert.match(text, /^こんにちは！Abodyのトレーナー、ともきです😊/);
+    assert.match(text, /今日は天気も悪く、一段と寒いですね🥶/);
+    assert.match(text, /パーソナルストレッチ30分\n通常4,400円 → 1,100円/);
+    assert.match(text, /［6問のアンケートに答える］$/);
+    assert.doesNotMatch(text, /今年もあと少しですね/);
+  });
+
   it("新しい質問は悩みから始まり、性別のあとにクーポンを渡す", () => {
     const opening = openingSurveyMessages(ctx);
     assert.match(JSON.stringify(opening[1]), /1\/6/);
