@@ -4,6 +4,7 @@ import {
   YEAR_REVIEW_Q8_MAX,
   buildYearReviewKarteContent,
   isYearReviewKarteContent,
+  parseYearReviewKarteContent,
   toggleYearReviewChoice,
   validateYearReviewAnswers,
   yearReviewShowsChangeDetail,
@@ -76,5 +77,11 @@ describe("2027年の目標アンケート", () => {
     assert.equal(isYearReviewKarteContent(content), true);
     assert.match(content, /春までに週2回/);
     assert.match(content, /目標イメージ写真\nあり/);
+    const parsed = parseYearReviewKarteContent(content);
+    assert.equal(parsed.photoPath, `${MEMBER}/year-review-2027/goal.jpg`);
+    const detail = parsed.sections.find((section) => section.title === "具体的にこうなりたい");
+    assert.match(detail?.body ?? "", /春までに週2回/);
+    assert.equal(parsed.sections.find((section) => section.title === "目標イメージ写真")?.body, "あり");
+    assert.equal(parsed.sections.some((section) => section.body.includes("写真パス")), false);
   });
 });

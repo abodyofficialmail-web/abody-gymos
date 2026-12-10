@@ -3,6 +3,8 @@
 import { GymShell } from "@/components/gym/GymShell";
 import { WeightLogPanel } from "@/components/member/WeightLogPanel";
 import { MemberNutritionTargetReadOnly } from "@/components/karte/MemberNutritionTargetSection";
+import { YearReviewSummary } from "@/components/karte/YearReviewSummary";
+import { isYearReviewKarteContent } from "@/lib/yearReview2027";
 import {
   WeightProgressPanel,
   type WeightProgressPanelData,
@@ -73,6 +75,8 @@ type MeResponse = {
     trainer_id: string;
     trainer_name: string;
     content: string;
+    created_at?: string | null;
+    photo_url?: string | null;
   }>;
 };
 
@@ -580,11 +584,23 @@ export default function MemberPage() {
                   error={weightProgressError}
                   compact
                 />
+                {data.notes.filter((n) => isYearReviewKarteContent(n.content)).map((n) => (
+                  <YearReviewSummary
+                    key={n.id}
+                    content={n.content}
+                    createdAt={n.created_at || n.date}
+                    photoUrl={n.photo_url}
+                  />
+                ))}
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
                   <div className="text-sm font-bold text-slate-900">カルテ（最新30件）</div>
-                  {data.notes.length === 0 ? <div className="text-sm text-slate-600">履歴がありません。</div> : null}
+                  {data.notes.filter((n) => !isYearReviewKarteContent(n.content)).length === 0 ? (
+                    <div className="text-sm text-slate-600">履歴がありません。</div>
+                  ) : null}
                   <div className="grid gap-2">
-                    {data.notes.map((n) => (
+                    {data.notes
+                      .filter((n) => !isYearReviewKarteContent(n.content))
+                      .map((n) => (
                       <div key={n.id} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
                         <div className="text-xs font-semibold text-slate-700">
                           {n.date} / {n.store_name || n.store_id}（{n.trainer_name || n.trainer_id}）

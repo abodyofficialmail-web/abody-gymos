@@ -139,6 +139,40 @@ export function isYearReviewKarteContent(content: string | null | undefined): bo
   return String(content ?? "").includes(YEAR_REVIEW_MARKER);
 }
 
+export type YearReviewKarteSection = { title: string; body: string };
+
+/** カルテ本文を見出しごとの回答に分ける。保存パスは画面に出さない。 */
+export function parseYearReviewKarteContent(content: string | null | undefined): {
+  sections: YearReviewKarteSection[];
+  photoPath: string | null;
+} {
+  const text = String(content ?? "");
+  const photoPath = text.match(/【写真パス】(\S+)/)?.[1] ?? null;
+  const sections: YearReviewKarteSection[] = [];
+  let title = "";
+  let body: string[] = [];
+  const flush = () => {
+    if (!title) return;
+    const cleaned = body
+      .join("\n")
+      .replace(/【写真パス】\S+/g, "")
+      .trim();
+    sections.push({ title, body: cleaned || "（未回答）" });
+    title = "";
+    body = [];
+  };
+  for (const line of text.split("\n")) {
+    if (line.startsWith("■ ")) {
+      flush();
+      title = line.slice(2).trim();
+    } else if (title) {
+      body.push(line);
+    }
+  }
+  flush();
+  return { sections, photoPath };
+}
+
 export function toggleYearReviewChoice(list: string[], value: string, opts?: { max?: number; exclusive?: string }): string[] {
   const exclusive = opts?.exclusive;
   if (exclusive && value === exclusive) {

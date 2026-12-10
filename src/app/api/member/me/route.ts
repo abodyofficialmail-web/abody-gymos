@@ -14,6 +14,8 @@ import { fetchOnShiftTrainerNamesBySlots } from "@/lib/onShiftTrainers";
 import { canBookOrLogin } from "@/lib/memberMembershipStatus";
 import { remainingBookableKoma } from "@/lib/booking/memberBookingRules";
 import { isConsumedCancelNote } from "@/lib/karteConsumedCancel";
+import { signGoalPhotoUrls } from "@/lib/goalHearingPhotos";
+import { isYearReviewKarteContent, parseYearReviewKarteContent } from "@/lib/yearReview2027";
 import { loadMemberBookingRuleContext, snapshotFromContext } from "@/lib/booking/memberBookingRulesDb";
 import {
   isMissingWeightReminderColumn,
@@ -302,15 +304,32 @@ export async function GET() {
           on_shift_trainer_names: onShiftNames[i] || "",
           status: r.status,
         })),
-        notes: (notes ?? []).filter((n: any) => !isConsumedCancelNote(n)).map((n: any) => ({
-          id: n.id,
-          date: n.date,
-          store_id: n.store_id,
-          store_name: n.stores?.name ?? "",
-          trainer_id: n.trainer_id,
-          trainer_name: n.trainers?.display_name ?? "",
-          content: n.content,
-        })),
+        notes: await Promise.all(
+          (notes ?? [])
+            .filter((n: any) => !isConsumedCancelNote(n))
+            .map(async (n: any) => {
+              const content = String(n.content ?? "");
+              let photoUrl: string | null = null;
+              if (isYearReviewKarteContent(content)) {
+                const photoPath = parseYearReviewKarteContent(content).photoPath;
+                if (photoPath) {
+                  const photos = await signGoalPhotoUrls(supabase, [photoPath]);
+                  photoUrl = photos[0]?.url ?? null;
+                }
+              }
+              return {
+                id: n.id,
+                date: n.date,
+                created_at: n.created_at ?? null,
+                store_id: n.store_id,
+                store_name: n.stores?.name ?? "",
+                trainer_id: n.trainer_id,
+                trainer_name: n.trainers?.display_name ?? "",
+                content,
+                photo_url: photoUrl,
+              };
+            })
+        ),
       },
       200
     );
