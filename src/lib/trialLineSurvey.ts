@@ -84,6 +84,10 @@ export function concernLabel(gender: TrialGender | undefined, code: TrialConcern
   return "その他";
 }
 
+export function trialBroadcastPreviewText(): string {
+  return "寒さで身体がガチガチな方へ！パーソナルトレーニング+パーソナルストレッチ30分1,100円";
+}
+
 export function trialBroadcastText(): string {
   return [
     "こんにちは！Abodyのトレーナー、ともきです😊",
@@ -189,7 +193,7 @@ export function decodeSurveyState(raw: string): TrialSurveyState | null {
 export function openingSurveyMessages(ctx: SurveyLinkContext): LineOutbound[] {
   return [
     textMessage(`友だち追加ありがとうございます。${ctx.storeName}店です。\n体験のご案内の前に、6つだけ聞かせてください。`),
-    questionCard(emptyTrialSurveyState(), ctx),
+    questionCard(emptyTrialSurveyState(), ctx, trialBroadcastPreviewText()),
   ];
 }
 
@@ -390,7 +394,7 @@ function stepProgress(state: TrialSurveyState): string {
   return marks[state.step];
 }
 
-function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutbound {
+function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext, altText?: string): LineOutbound {
   if (state.step === "gender") {
     return card(ctx.origin, {
       step: stepProgress(state),
@@ -414,6 +418,7 @@ function questionCard(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutb
     return card(ctx.origin, {
       step: stepProgress(state),
       title: "今の悩みを教えてください。",
+      altText,
       note: "当てはまるものを押すと✓が付きます。選んだら次へ。",
       state,
       buttons: [
@@ -614,6 +619,7 @@ function card(
   input: {
     step: string;
     title: string;
+    altText?: string;
     note?: string;
     state: TrialSurveyState;
     buttons?: CardButton[];
@@ -645,7 +651,7 @@ function card(
   const imagePath = surveyImagePath(input.state);
   return {
     type: "flex",
-    altText: input.title,
+    altText: input.altText || input.title,
     contents: {
       type: "bubble",
       hero: imagePath

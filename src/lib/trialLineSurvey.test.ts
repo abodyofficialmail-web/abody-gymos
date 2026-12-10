@@ -18,6 +18,7 @@ import {
   trialBookingMenuMessages,
   trialBookingMenuText,
   trialBookingUrl,
+  trialBroadcastPreviewText,
   trialBroadcastText,
   verifySurveyLink,
   signSurveyLink,
@@ -45,7 +46,8 @@ describe("体験用アンケート", () => {
     assert.match(text, /今日は天気も悪く、一段と寒いですね🥶/);
     assert.match(text, /パーソナルストレッチ30分\n通常4,400円 → 1,100円/);
     assert.match(text, /［6問のアンケートに答える］$/);
-    assert.doesNotMatch(text, /今年もあと少しですね/);
+    assert.equal(trialBroadcastPreviewText(), "寒さで身体がガチガチな方へ！パーソナルトレーニング+パーソナルストレッチ30分1,100円");
+    assert.equal(openingSurveyMessages(ctx)[1]?.altText, trialBroadcastPreviewText());
   });
 
   it("新しい質問は悩みから始まり、性別のあとにクーポンを渡す", () => {
