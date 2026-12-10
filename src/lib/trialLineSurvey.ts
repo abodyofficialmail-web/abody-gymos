@@ -197,6 +197,17 @@ export function openingSurveyMessages(ctx: SurveyLinkContext): LineOutbound[] {
   ];
 }
 
+export const TRIAL_BROADCAST_IMAGE_PATH = "/trial-broadcast/stretch-session.jpg";
+
+export function trialBroadcastMessages(ctx: SurveyLinkContext): LineOutbound[] {
+  const imageUrl = `${ctx.origin}${TRIAL_BROADCAST_IMAGE_PATH}`;
+  return [
+    { type: "image", originalContentUrl: imageUrl, previewImageUrl: imageUrl },
+    textMessage(trialBroadcastText()),
+    openingSurveyMessages(ctx)[1],
+  ];
+}
+
 export function applySurveyPostback(
   encoded: string,
   action: string,

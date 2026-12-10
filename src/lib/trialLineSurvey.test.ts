@@ -18,6 +18,7 @@ import {
   trialBookingMenuMessages,
   trialBookingMenuText,
   trialBookingUrl,
+  trialBroadcastMessages,
   trialBroadcastPreviewText,
   trialBroadcastText,
   verifySurveyLink,
@@ -48,6 +49,14 @@ describe("体験用アンケート", () => {
     assert.match(text, /［6問のアンケートに答える］$/);
     assert.equal(trialBroadcastPreviewText(), "寒さで身体がガチガチな方へ！パーソナルトレーニング+パーソナルストレッチ30分1,100円");
     assert.equal(openingSurveyMessages(ctx)[1]?.altText, trialBroadcastPreviewText());
+    const messages = trialBroadcastMessages(ctx);
+    assert.equal(messages.length, 3);
+    assert.equal(messages[0]?.type, "image");
+    assert.match(String(messages[0]?.originalContentUrl), /\/trial-broadcast\/stretch-session.jpg$/);
+    assert.equal(messages[1]?.type, "text");
+    assert.equal(messages[1]?.text, text);
+    assert.equal(messages[2]?.type, "flex");
+    assert.equal(messages[2]?.altText, trialBroadcastPreviewText());
   });
 
   it("新しい質問は悩みから始まり、性別のあとにクーポンを渡す", () => {
