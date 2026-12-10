@@ -62,6 +62,7 @@ export default function AdminDashboardTopPage() {
     { href: "/admin/dashboard/reservations", label: "予約一覧", icon: "🕒" },
     { href: "/admin/dashboard/trial-bookings", label: "体験予約", icon: "🗒" },
     { href: "/admin/dashboard/members", label: "会員カルテ", icon: "🗂" },
+    { href: "/admin/dashboard/year-review", label: "2027年の目標", icon: "🎯" },
     { href: "/admin/dashboard/payment-links", label: "決済リンク", icon: "💳" },
     { href: "/admin/dashboard/today", label: "本日の予約", icon: "🧾" },
     { href: "/admin/dashboard/marketing", label: "広告レポート", icon: "📣" },
