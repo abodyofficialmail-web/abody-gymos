@@ -52,7 +52,15 @@ export async function GET() {
         .select("id, member_code, name, display_name, store_id")
         .in("id", ids.slice(i, i + 100));
       if (error) return json({ error: "会員の取得に失敗しました", detail: error.message }, 500);
-      members.push(...(data ?? []));
+      for (const row of data ?? []) {
+        members.push({
+          id: row.id,
+          member_code: row.member_code,
+          name: row.name ?? null,
+          display_name: row.display_name ?? null,
+          store_id: row.store_id ?? null,
+        });
+      }
     }
     const storeIds = [...new Set(members.map((member) => member.store_id).filter(Boolean))] as string[];
     const stores = new Map<string, string>();
