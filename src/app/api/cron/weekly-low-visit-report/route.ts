@@ -18,6 +18,7 @@ const TABLE = "weekly_low_visit_report_dispatches";
  * 毎月8日・15日・22日 9:00 JST（vercel.json は 0:00 UTC）。
  * 1周目は開始済みセッション2回以下、2周目は5回以下、3周目は7回以下を、
  * 福岡公式アカウントからトレーナーグループへ出す。会員本人には送らない。
+ * max があるときは、その回数以下をその日の時点で出す。
  */
 function mustCronAuth(req: Request): boolean {
   const reportSecret = process.env.REPORT_CRON_SECRET?.trim();
@@ -45,14 +46,17 @@ export async function GET(req: Request) {
     const dryRun = url.searchParams.get("dry_run") === "1";
     const force = url.searchParams.get("force") === "1";
     const on = url.searchParams.get("on");
+    const maxRaw = url.searchParams.get("max");
+    const maxSessions = maxRaw != null && /^\d+$/u.test(maxRaw) ? Number(maxRaw) : undefined;
+    if (maxSessions != null && maxSessions > 31) return jsonResponse({ error: "invalid_max" }, 400);
     const now = on ? DateTime.fromISO(on, { zone: TZ }) : DateTime.now().setZone(TZ);
     if (!now.isValid) return jsonResponse({ error: "invalid_on" }, 400);
-    if (!on && !weeklyVisitRoundForDay(now.day)) {
+    if (!on && !weeklyVisitRoundForDay(now.day) && maxSessions == null) {
       return jsonResponse({ ok: true, skipped: "not_report_day", day: now.day }, 200);
     }
 
     const supabase = createSupabaseServiceClient();
-    const report = await loadWeeklyLowVisitReport(supabase, now);
+    const report = await loadWeeklyLowVisitReport(supabase, now, { maxSessions });
     if (!report) return jsonResponse({ ok: true, skipped: "not_report_day", day: now.day }, 200);
 
     const text = formatWeeklyLowVisitReport(report);
@@ -66,7 +70,9 @@ export async function GET(req: Request) {
     };
     if (dryRun) return jsonResponse({ ok: true, dry_run: true, ...summary, preview: text }, 200);
 
-    const key = weeklyVisitDispatchKey(report.monthKey, report.round.round);
+    const key = report.round.round
+      ? weeklyVisitDispatchKey(report.monthKey, report.round.round)
+      : `${report.monthKey}-d${now.day}-m${report.round.maxSessions}`;
     if (force) await (supabase as any).from(TABLE).delete().eq("dispatch_key", key);
     const claimed = await claim(supabase, key);
     if (claimed === "already") return jsonResponse({ ok: true, skipped: "already_sent", ...summary }, 200);

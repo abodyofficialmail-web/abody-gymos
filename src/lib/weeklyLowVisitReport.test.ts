@@ -32,6 +32,8 @@ describe("weekly low visit report", () => {
     assert.equal(isWeeklyLowVisitMember({ ...base, finished: 3 }), false);
     assert.equal(isWeeklyLowVisitMember({ ...base, membershipStatus: "hiatus", finished: 0 }), false);
     assert.equal(isWeeklyLowVisitMember({ ...base, memberCode: "EBI020", finished: 0 }), false);
+    assert.equal(isWeeklyLowVisitMember({ ...base, memberCode: "YUT001", finished: 0 }), false);
+    assert.equal(isWeeklyLowVisitMember({ ...base, memberCode: "MPS001", finished: 0 }), false);
     assert.equal(isWeeklyLowVisitMember({ ...base, joinedMonthKey: "2026-12", finished: 0 }), false);
     assert.equal(isWeeklyLowVisitMember({ ...base, finished: 4, monthlyMax: 4, maxSessions: 5 }), false);
     assert.equal(isWeeklyLowVisitMember({ ...base, finished: 3, monthlyMax: 4, maxSessions: 5 }), true);

@@ -5,8 +5,8 @@ import { limitsForMembershipPlan, membershipPlanShortLabel, parseMembershipPlan 
 
 const TZ = "Asia/Tokyo";
 
-/** midMonthLowBooking / storeLowBookingMembers と同じ運営・テスト会員 */
-const EXCLUDE_CODES = new Set(["EBI020", "UEN055"]);
+/** 運営・テスト会員と、トレーナー本人のアカウント */
+const EXCLUDE_CODES = new Set(["EBI020", "UEN055", "YUT001"]);
 
 const STORE_ORDER = ["上野", "桜木町", "新宿", "恵比寿", "福岡"];
 
@@ -16,7 +16,11 @@ export const WEEKLY_VISIT_ROUNDS = [
   { round: 3, day: 22, maxSessions: 7 },
 ] as const;
 
-export type WeeklyVisitRound = (typeof WEEKLY_VISIT_ROUNDS)[number];
+export type WeeklyVisitRound = {
+  round: 1 | 2 | 3 | null;
+  day: number;
+  maxSessions: number;
+};
 
 export type WeeklyLowVisitMember = {
   memberCode: string;
@@ -44,6 +48,11 @@ export type WeeklyLowVisitReport = {
 
 export function weeklyVisitRoundForDay(day: number): WeeklyVisitRound | null {
   return WEEKLY_VISIT_ROUNDS.find((round) => round.day === day) ?? null;
+}
+
+export function isExcludedVisitMemberCode(memberCode: string | null | undefined): boolean {
+  const code = String(memberCode ?? "").trim().toUpperCase();
+  return !code || EXCLUDE_CODES.has(code) || /^MPS\d{3}$/u.test(code);
 }
 
 export function weeklyVisitDispatchKey(monthKey: string, round: number): string {
@@ -83,7 +92,7 @@ export function isWeeklyLowVisitMember(params: {
   const active = status === "active" || (status !== "hiatus" && status !== "withdrawn" && params.isActive === true);
   if (!active) return false;
   const code = String(params.memberCode ?? "").trim().toUpperCase();
-  if (!code || EXCLUDE_CODES.has(code)) return false;
+  if (isExcludedVisitMemberCode(code)) return false;
   if (params.joinedMonthKey && params.joinedMonthKey === params.reportMonthKey) return false;
   if (params.monthlyMax != null && params.finished >= params.monthlyMax) return false;
   return params.finished <= params.maxSessions;
@@ -114,8 +123,10 @@ export function formatWeeklyLowVisitReport(report: WeeklyLowVisitReport): string
   const members = report.stores.flatMap((store) => store.members);
   const noBooking = members.filter((member) => member.upcoming === 0).length;
   const lines = [
-    `【${report.monthLabel} 来店フォロー ${report.round.round}周目】${report.asOfLabel}時点`,
-    `開始済みのセッションが${report.round.maxSessions}回以下の会員です。今月入会・休会・退会・プランの上限まで来ている人は除いています。`,
+    report.round.round
+      ? `【${report.monthLabel} 来店フォロー ${report.round.round}周目】${report.asOfLabel}時点`
+      : `【${report.monthLabel} 来店フォロー】${report.asOfLabel}時点`,
+    `${report.round.round ? "開始済み" : "今日までの開始済み"}のセッションが${report.round.maxSessions}回以下の会員です。今月入会・休会・退会・プランの上限まで来ている人は除いています。`,
     "予約がない人から、担当トレーナーが来店を促すLINEを送ってください。",
   ];
   if (report.round.round === 2) {
@@ -157,7 +168,6 @@ type MemberRow = {
   membership_status: string | null;
   line_user_id: string | null;
   membership_plan: string | null;
-  plan: string | null;
   joined_at: string | null;
   created_at: string;
 };
@@ -187,10 +197,15 @@ async function fetchAll<T>(supabase: SupabaseClient, table: string, select: stri
 
 export async function loadWeeklyLowVisitReport(
   supabase: SupabaseClient,
-  now = DateTime.now().setZone(TZ)
+  now = DateTime.now().setZone(TZ),
+  options?: { maxSessions?: number }
 ): Promise<WeeklyLowVisitReport | null> {
   const zoned = now.setZone(TZ);
-  const round = weeklyVisitRoundForDay(zoned.day);
+  const scheduled = weeklyVisitRoundForDay(zoned.day);
+  const round: WeeklyVisitRound | null =
+    options?.maxSessions == null
+      ? scheduled
+      : { round: scheduled?.round ?? null, day: zoned.day, maxSessions: options.maxSessions };
   if (!round) return null;
 
   const monthStart = zoned.startOf("month");
@@ -204,7 +219,7 @@ export async function loadWeeklyLowVisitReport(
     fetchAll<MemberRow>(
       supabase,
       "members",
-      "id, member_code, name, display_name, store_id, is_active, membership_status, line_user_id, membership_plan, plan, joined_at, created_at"
+      "id, member_code, name, display_name, store_id, is_active, membership_status, line_user_id, membership_plan, joined_at, created_at"
     ),
     fetchAll<ReservationRow>(supabase, "reservations", "member_id, status, start_at, notes", (query) =>
       query
@@ -237,10 +252,12 @@ export async function loadWeeklyLowVisitReport(
     const joined = joinMonthKey(member.joined_at, member.created_at);
     const status = String(member.membership_status ?? "").toLowerCase();
     const active = status === "active" || (status !== "hiatus" && status !== "withdrawn" && member.is_active === true);
-    if (active && code && !EXCLUDE_CODES.has(code) && joined !== monthKey) eligibleStores.add(store);
+    if (active && !isExcludedVisitMemberCode(code) && joined !== monthKey && store !== "食事パーソナル") {
+      eligibleStores.add(store);
+    }
 
     const count = finished.get(member.id) ?? 0;
-    const cap = monthlySessionCap(member.membership_plan, member.plan);
+    const cap = monthlySessionCap(member.membership_plan, null);
     if (
       !isWeeklyLowVisitMember({
         membershipStatus: member.membership_status,
@@ -263,7 +280,7 @@ export async function loadWeeklyLowVisitReport(
       finished: count,
       upcoming: upcoming.get(member.id) ?? 0,
       hasLine: Boolean(member.line_user_id),
-      planNote: weeklyVisitPlanNote(member.membership_plan, member.plan),
+      planNote: weeklyVisitPlanNote(member.membership_plan, null),
     });
     byStore.set(store, list);
   }
