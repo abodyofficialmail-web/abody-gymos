@@ -118,7 +118,12 @@ export async function sendYearReviewInvites(
   const targets: MemberRow[] = [];
   for (const member of members) {
     if (!member?.id) continue;
-    if (!isRecipient(member) || isTestName(member.name) || isTestName(member.display_name) || isMealAccount(member.member_code)) {
+    const named = Boolean(memberCode);
+    if (!named && (!isRecipient(member) || isTestName(member.name) || isTestName(member.display_name) || isMealAccount(member.member_code))) {
+      summary.skipped += 1;
+      continue;
+    }
+    if (named && member.is_active === false) {
       summary.skipped += 1;
       continue;
     }
