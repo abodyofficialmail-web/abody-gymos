@@ -21,10 +21,6 @@
       "schedule": "0 0 8,15,22 * *"
     },
     {
-      "path": "/api/cron/weekly-low-visit-report?max=3",
-      "schedule": "55 7 10 12 *"
-    },
-    {
       "path": "/api/cron/reservation-line-reminders",
       "schedule": "*/10 * * * *"
     },
