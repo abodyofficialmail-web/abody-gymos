@@ -1,18 +1,35 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database";
 import { signGoalPhotoUrls } from "@/lib/goalHearingPhotos";
 import { parseYearReviewKarteContent, isYearReviewKarteContent } from "@/lib/yearReview2027";
-import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+function createFreshSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY が未設定です。");
+  return createClient<Database>(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+    },
+  });
+}
 
 const STORE_ORDER = ["上野", "新宿", "恵比寿", "桜木町", "福岡"];
 
 function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
 }
 
 type NoteRow = { id: string; member_id: string; created_at: string; content: string };
 
-async function fetchYearReviewNotes(supabase: ReturnType<typeof createSupabaseServiceClient>) {
+async function fetchYearReviewNotes(supabase: ReturnType<typeof createFreshSupabase>) {
   const pageSize = 1000;
   const notes: NoteRow[] = [];
   for (let from = 0; ; from += pageSize) {
@@ -36,7 +53,7 @@ async function fetchYearReviewNotes(supabase: ReturnType<typeof createSupabaseSe
 
 export async function GET() {
   try {
-    const supabase = createSupabaseServiceClient();
+    const supabase = createFreshSupabase();
     const notes = await fetchYearReviewNotes(supabase);
     const ids = notes.map((note) => note.member_id);
     const members: Array<{
