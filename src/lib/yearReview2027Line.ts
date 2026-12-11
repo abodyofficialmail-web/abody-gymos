@@ -27,7 +27,7 @@ export function buildYearReviewInviteMessages(surveyUrl: string) {
             },
             {
               type: "text" as const,
-              text: "今年の変化と、来年こうなりたいことを教えてください。必須は2問です。",
+              text: "全問と、目標のイメージ写真1枚が必須です。",
               wrap: true,
               size: "sm" as const,
               color: "#334155",

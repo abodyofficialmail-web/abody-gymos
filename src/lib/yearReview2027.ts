@@ -204,13 +204,14 @@ function readText(raw: unknown): string {
   return String(raw ?? "").trim();
 }
 
-function optionalText(
+function requiredText(
   raw: unknown,
   max: number,
+  emptyError: string,
   label: string
-): { ok: true; value: string | null } | { ok: false; error: string } {
+): { ok: true; value: string } | { ok: false; error: string } {
   const text = readText(raw);
-  if (!text) return { ok: true, value: null };
+  if (!text) return { ok: false, error: emptyError };
   if (text.length > max) return { ok: false, error: `${label}は${max}文字以内で入力してください` };
   return { ok: true, value: text };
 }
@@ -239,6 +240,7 @@ export function validateYearReviewAnswers(
 
   const showDetail = yearReviewShowsChangeDetail(q1);
   const q2 = showDetail ? pickIds(body.q2, idsOf(YEAR_REVIEW_Q2)) : [];
+  if (showDetail && q2.length === 0) return { ok: false, error: "感じた変化を1つ以上選んでください" };
   const q2Other = otherText(q2, body.q2_other, "変化");
   if (!q2Other.ok) return q2Other;
 
@@ -247,34 +249,35 @@ export function validateYearReviewAnswers(
   const q3Other = otherText(q3, body.q3_other, "目標");
   if (!q3Other.ok) return q3Other;
 
-  const q4 = optionalText(body.q4, LONG_MAX, "具体的な目標");
+  const q4 = requiredText(body.q4, LONG_MAX, "具体的にこうなりたいことを入力してください", "具体的な目標");
   if (!q4.ok) return q4;
 
   const q5 = pickIds(body.q5, idsOf(YEAR_REVIEW_Q5));
+  if (q5.length === 0) return { ok: false, error: "トレーナーにしてほしいサポートを1つ以上選んでください" };
   const q5Other = otherText(q5, body.q5_other, "サポート");
   if (!q5Other.ok) return q5Other;
 
   const photo = readText(body.q6_photo_path);
-  let q6: string | null = null;
-  if (photo) {
-    if (opts?.memberId && photo !== yearReviewPhotoStoragePath(opts.memberId)) {
-      return { ok: false, error: "写真の保存先が不正です" };
-    }
-    if (!/^[0-9a-f-]{36}\/year-review-2027\/goal\.jpg$/i.test(photo)) {
-      return { ok: false, error: "写真の保存先が不正です" };
-    }
-    q6 = photo;
+  if (!photo) return { ok: false, error: "目標のイメージ写真を1枚アップしてください" };
+  if (opts?.memberId && photo !== yearReviewPhotoStoragePath(opts.memberId)) {
+    return { ok: false, error: "写真の保存先が不正です" };
   }
+  if (!/^[0-9a-f-]{36}\/year-review-2027\/goal\.jpg$/i.test(photo)) {
+    return { ok: false, error: "写真の保存先が不正です" };
+  }
+  const q6 = photo;
 
-  const q7 = optionalText(body.q7, LONG_MAX, "写真の目標");
+  const q7 = requiredText(body.q7, LONG_MAX, "写真のどこを目標にしたいかを入力してください", "写真の目標");
   if (!q7.ok) return q7;
 
   const q8 = pickIds(body.q8, idsOf(YEAR_REVIEW_Q8));
+  if (q8.length === 0) return { ok: false, error: "続けてほしいところを1つ以上選んでください" };
   if (q8.length > YEAR_REVIEW_Q8_MAX) return { ok: false, error: "好きなところは3つまで選んでください" };
   const q8Other = otherText(q8, body.q8_other, "好きなところ");
   if (!q8Other.ok) return q8Other;
 
   const q9 = pickIds(body.q9, idsOf(YEAR_REVIEW_Q9));
+  if (q9.length === 0) return { ok: false, error: "もっと通いやすくなるところを選んでください" };
   if (q9.includes(YEAR_REVIEW_Q9_EXCLUSIVE) && q9.length > 1) {
     return { ok: false, error: "「今のところ特にない」は他の項目と同時に選べません" };
   }
@@ -282,7 +285,13 @@ export function validateYearReviewAnswers(
   if (!q9Other.ok) return q9Other;
 
   const q10 = pickIds(body.q10, idsOf(YEAR_REVIEW_Q10));
-  const q11 = optionalText(body.q11, LONG_MAX, "印象に残っていること");
+  if (q10.length === 0) return { ok: false, error: "通いやすい曜日・時間帯を1つ以上選んでください" };
+  const q11 = requiredText(
+    body.q11,
+    LONG_MAX,
+    "印象に残っていること・改善してほしいことを入力してください",
+    "印象に残っていること"
+  );
   if (!q11.ok) return q11;
 
   return {

@@ -17,6 +17,7 @@ import {
   YEAR_REVIEW_THANKS,
   YEAR_REVIEW_TITLE,
   toggleYearReviewChoice,
+  validateYearReviewAnswers,
   yearReviewShowsChangeDetail,
   type YearReviewChoice,
 } from "@/lib/yearReview2027";
@@ -169,6 +170,24 @@ export default function YearReviewPage() {
 
   const showQ2 = yearReviewShowsChangeDetail(q1);
   const heading = useMemo(() => YEAR_REVIEW_TITLE, []);
+  const ready = validateYearReviewAnswers({
+    q1,
+    q2,
+    q2_other: q2Other,
+    q3,
+    q3_other: q3Other,
+    q4,
+    q5,
+    q5_other: q5Other,
+    q6_photo_path: photoPath,
+    q7,
+    q8,
+    q8_other: q8Other,
+    q9,
+    q9_other: q9Other,
+    q10,
+    q11,
+  }).ok;
 
   useEffect(() => {
     const params = captureSigned();
@@ -292,7 +311,7 @@ export default function YearReviewPage() {
         </p>
         <h1 className="text-xl font-bold leading-snug text-slate-900">{heading}</h1>
         <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{YEAR_REVIEW_INTRO}</p>
-        <p className="text-xs text-slate-500">必須は2問です。残りは空欄のままで送れます。</p>
+        <p className="text-xs text-slate-500">全問必須です。目標のイメージ写真も1枚アップしてください。</p>
       </header>
 
       {err ? <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div> : null}
@@ -317,7 +336,7 @@ export default function YearReviewPage() {
       </Question>
 
       {showQ2 ? (
-        <Question n="Q2" title="どんな変化を感じましたか？" hint="あてはまるものをすべて選べます。">
+        <Question n="Q2" title="どんな変化を感じましたか？" hint="あてはまるものをすべて選べます。" required>
           <ChoiceList options={YEAR_REVIEW_Q2} values={q2} onToggle={(id) => setQ2((cur) => toggleYearReviewChoice(cur, id))} />
           {q2.includes("other") ? (
             <OtherField value={q2Other} onChange={setQ2Other} placeholder="感じた変化を教えてください" />
@@ -338,8 +357,9 @@ export default function YearReviewPage() {
 
       <Question
         n="Q4"
-        title="具体的に「こうなりたい！」と思うことがあれば教えてください。"
+        title="具体的に「こうなりたい！」と思うことを教えてください。"
         hint="例「春までに週2回通えるようになりたい」「お気に入りのデニムをまた履きたい」「10kmの大会を完走したい」"
+        required
       >
         <textarea
           value={q4}
@@ -350,7 +370,7 @@ export default function YearReviewPage() {
         />
       </Question>
 
-      <Question n="Q5" title="目標に向けて、トレーナーにどんなサポートをしてもらえると嬉しいですか？" hint="あてはまるものをすべて選べます。">
+      <Question n="Q5" title="目標に向けて、トレーナーにどんなサポートをしてもらえると嬉しいですか？" hint="あてはまるものをすべて選べます。" required>
         <ChoiceList options={YEAR_REVIEW_Q5} values={q5} onToggle={(id) => setQ5((cur) => toggleYearReviewChoice(cur, id))} />
         {q5.includes("other") ? (
           <OtherField value={q5Other} onChange={setQ5Other} placeholder="希望するサポートを教えてください" />
@@ -360,7 +380,8 @@ export default function YearReviewPage() {
       <Question
         n="Q6"
         title="2027年に「こうなりたい！」と思うイメージがあれば、写真を1枚アップしてください📷"
-        hint="「この頃の自分に戻りたい」と思う昔の写真、目指したい姿勢や体型の参考画像、着られるようになりたい服、挑戦したいスポーツの写真など、目標をイメージできるものを送ってください😊 顔が写っていない写真でも大丈夫です。写真がない方は、そのまま次へお進みください。"
+        hint="「この頃の自分に戻りたい」と思う昔の写真、目指したい姿勢や体型、着られるようになりたい服、挑戦したいスポーツなど、目標がイメージできる写真を1枚送ってください。顔が写っていなくても大丈夫です。"
+        required
       >
         <label className="block rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-4 text-sm text-slate-700">
           <input
@@ -402,6 +423,7 @@ export default function YearReviewPage() {
         n="Q7"
         title="写真のどんなところを目標にしたいですか？"
         hint="例「この頃みたいにデニムをすっきり履きたい」「この写真のように、肩の力を抜いて背筋を伸ばしたい」"
+        required
       >
         <textarea
           value={q7}
@@ -419,7 +441,8 @@ export default function YearReviewPage() {
       <Question
         n="Q8"
         title="Abodyに通っていて「ここがいいな」「これからも続けてほしいな」と感じるところはどこですか？"
-        hint="最大3つまで選べます。"
+        hint="1つ以上、最大3つまで選べます。"
+        required
       >
         <ChoiceList
           options={YEAR_REVIEW_Q8}
@@ -432,7 +455,7 @@ export default function YearReviewPage() {
         ) : null}
       </Question>
 
-      <Question n="Q9" title="「こうなるともっと通いやすい」と思うところはありますか？" hint="あてはまるものをすべて選べます。">
+      <Question n="Q9" title="「こうなるともっと通いやすい」と思うところはありますか？" hint="あてはまるものをすべて選べます。「今のところ特にない」も選べます。" required>
         <ChoiceList
           options={YEAR_REVIEW_Q9}
           values={q9}
@@ -447,6 +470,7 @@ export default function YearReviewPage() {
         n="Q10"
         title="普段、Abodyに通いやすい曜日・時間帯を教えてください。"
         hint="現在の空き状況にかかわらず、ご自身が通いやすい時間帯をすべてお選びください。"
+        required
       >
         <ChoiceList options={YEAR_REVIEW_Q10} values={q10} onToggle={(id) => setQ10((cur) => toggleYearReviewChoice(cur, id))} />
       </Question>
@@ -455,6 +479,7 @@ export default function YearReviewPage() {
         n="Q11"
         title="Abodyに通っていて印象に残っていることや、改善してほしいことがあれば教えてください。"
         hint="例「前回のトレーニング内容を覚えてくれていて嬉しかったです」「火曜と木曜の19:30ごろに空き枠が増えると通いやすいです」"
+        required
       >
         <textarea
           value={q11}
@@ -470,7 +495,7 @@ export default function YearReviewPage() {
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={submitting || uploading || !q1 || q3.length === 0}
+            disabled={submitting || uploading || !ready}
             className="w-full rounded-2xl px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
             style={{ backgroundColor: YEAR_REVIEW_ACCENT }}
           >

@@ -17,6 +17,14 @@ function base(overrides: Record<string, unknown> = {}) {
     q1: "clear",
     q2: ["weight"],
     q3: ["strength"],
+    q4: "春までに週2回通えるようになりたい",
+    q5: ["menu"],
+    q6_photo_path: `${MEMBER}/year-review-2027/goal.jpg`,
+    q7: "この頃みたいにデニムをすっきり履きたい",
+    q8: ["thirty"],
+    q9: ["slots"],
+    q10: ["wd_20_22"],
+    q11: "火曜の夜に空き枠が増えると通いやすいです",
     ...overrides,
   };
 }
@@ -58,14 +66,10 @@ describe("2027年の目標アンケート", () => {
       memberId: MEMBER,
     });
     assert.equal(bad.ok, false);
-    const ok = validateYearReviewAnswers(
-      base({
-        q4: "春までに週2回通えるようになりたい",
-        q6_photo_path: `${MEMBER}/year-review-2027/goal.jpg`,
-        q7: "この頃みたいにデニムをすっきり履きたい",
-      }),
-      { memberId: MEMBER }
-    );
+    assert.equal(validateYearReviewAnswers(base({ q6_photo_path: "" }), { memberId: MEMBER }).ok, false);
+    assert.equal(validateYearReviewAnswers(base({ q4: "  " }), { memberId: MEMBER }).ok, false);
+    assert.equal(validateYearReviewAnswers(base({ q11: "" }), { memberId: MEMBER }).ok, false);
+    const ok = validateYearReviewAnswers(base(), { memberId: MEMBER });
     assert.equal(ok.ok, true);
     if (!ok.ok) return;
     const content = buildYearReviewKarteContent({
