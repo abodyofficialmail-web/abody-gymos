@@ -39,7 +39,9 @@ describe("year review reminder schedule", () => {
     assert.equal(yearReviewReminderSlotAt(new Date("2026-12-12T10:00:00+09:00")), null);
     assert.equal(yearReviewReminderSlotAt(new Date("2026-12-12T17:59:00+09:00")), null);
     assert.equal(yearReviewReminderSlotAt(new Date("2026-12-12T20:00:00+09:00")), null);
-    assert.equal(yearReviewReminderSlotAt(new Date("2026-12-16T18:00:00+09:00"))?.kind, "survey");
+    assert.equal(yearReviewReminderSlotAt(new Date("2026-12-16T18:00:00+09:00")), null);
+    assert.equal(yearReviewReminderSlotAt(new Date("2026-12-16T19:00:00+09:00"))?.kind, "survey");
+    assert.equal(yearReviewReminderSlotAt(new Date("2026-12-30T19:00:00+09:00"))?.id, "2026-12-30");
     assert.equal(yearReviewReminderSlotAt(new Date("2026-12-31T10:00:00+09:00"))?.kind, "final");
     assert.equal(yearReviewReminderSlotAt(new Date("2026-12-31T18:00:00+09:00")), null);
   });
@@ -49,11 +51,11 @@ describe("year review reminder schedule", () => {
       YEAR_REVIEW_REMINDER_SLOTS.map((item) => `${item.date} ${item.hour} ${item.kind}`),
       [
         "2026-12-12 18 survey",
-        "2026-12-16 18 survey",
+        "2026-12-16 19 survey",
         "2026-12-20 18 survey",
-        "2026-12-23 18 survey",
+        "2026-12-23 19 survey",
         "2026-12-27 18 survey",
-        "2026-12-30 18 survey",
+        "2026-12-30 19 survey",
         "2026-12-31 10 final",
       ]
     );

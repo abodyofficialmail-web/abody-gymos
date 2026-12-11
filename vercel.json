@@ -98,7 +98,11 @@
     },
     {
       "path": "/api/cron/year-review-2027-reminder",
-      "schedule": "0 9,10 12,16,20,23,27,30 12 *"
+      "schedule": "0 9,10 12,20,27 12 *"
+    },
+    {
+      "path": "/api/cron/year-review-2027-reminder",
+      "schedule": "0 10,11 16,23,30 12 *"
     }
   ]
 }
