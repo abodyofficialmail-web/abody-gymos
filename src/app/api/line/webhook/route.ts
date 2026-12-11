@@ -40,6 +40,7 @@ import {
   trainerSessionCode,
   TRAINER_LINE_DEMO_NAME,
 } from "@/lib/trainerLineLink";
+import { saveInboundLineChat } from "@/lib/lineChatLog";
 
 export const runtime = "nodejs";
 
@@ -50,7 +51,7 @@ type LineWebhookBody = {
     timestamp?: number;
     replyToken?: string;
     source?: { type?: string; userId?: string; groupId?: string; roomId?: string };
-    message?: { type?: string; text?: string };
+    message?: { id?: string; type?: string; text?: string; fileName?: string };
     postback?: { data?: string };
   }>;
 };
@@ -416,6 +417,18 @@ export async function POST(request: Request) {
       if (event.source?.type === "group" || event.source?.type === "room" || groupId || roomId) continue;
       const userId = event.source?.userId;
       if (!userId) continue;
+      if (event.type === "message") {
+        try {
+          await saveInboundLineChat({
+            supabase,
+            token: detected.token,
+            channelKey: detected.key,
+            event,
+          });
+        } catch (e) {
+          console.error("[lineChatLog] inbound save error", e);
+        }
+      }
       if (event.type === "follow" || event.type === "unfollow") {
         try {
           await recordLineFollowEvent({
@@ -511,6 +524,18 @@ export async function POST(request: Request) {
     const roomId = event.source?.roomId?.trim() || "";
     if (event.source?.type === "group" || event.source?.type === "room" || groupId || roomId) {
       continue;
+    }
+    if (event.type === "message") {
+      try {
+        await saveInboundLineChat({
+          supabase,
+          token: replyTokenForChannel,
+          channelKey,
+          event,
+        });
+      } catch (e) {
+        console.error("[lineChatLog] inbound save error", e);
+      }
     }
     if (event.type === "follow" || event.type === "unfollow") {
       const userId = event.source?.userId;

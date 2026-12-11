@@ -11,6 +11,7 @@ import {
   linePushTokenForMember,
   type LineChannelKey,
 } from "@/lib/lineChannel";
+import { saveOutboundLineChat } from "@/lib/lineChatLog";
 
 export { lineChannelTokenForStoreName } from "@/lib/lineChannel";
 
@@ -161,6 +162,15 @@ export async function pushLineTextForMember(params: {
 
     const result = await pushLineTextAsChunks(candidate.token, toUserId, text);
     if (result.ok) {
+      try {
+        await saveOutboundLineChat({
+          channelKey: candidate.channelKey,
+          lineUserId: toUserId,
+          text,
+        });
+      } catch (e) {
+        console.error("[lineChatLog] outbound save error", e);
+      }
       return { ok: true, channelKey: candidate.channelKey, source: candidate.source };
     }
     lastError = { status: result.status, body: result.body };
