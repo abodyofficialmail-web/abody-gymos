@@ -8,6 +8,7 @@ import {
   buildYearReviewReminderMessages,
   isYearReviewReminderExcluded,
   yearReviewReminderMode,
+  yearReviewReminderPreviewSequence,
   yearReviewReminderSlotAt,
   yearReviewReminderSlotById,
   type YearReviewReminderMember,
@@ -44,6 +45,22 @@ describe("year review reminder schedule", () => {
     assert.equal(yearReviewReminderSlotAt(new Date("2026-12-30T19:00:00+09:00"))?.id, "2026-12-30");
     assert.equal(yearReviewReminderSlotAt(new Date("2026-12-31T10:00:00+09:00"))?.kind, "final");
     assert.equal(yearReviewReminderSlotAt(new Date("2026-12-31T18:00:00+09:00")), null);
+  });
+
+  it("previews every text, with the 12/31 greeting before the survey", () => {
+    assert.deepEqual(
+      yearReviewReminderPreviewSequence().map((item) => `${item.id} ${item.mode}`),
+      [
+        "2026-12-12 survey",
+        "2026-12-16 survey",
+        "2026-12-20 survey",
+        "2026-12-23 survey",
+        "2026-12-27 survey",
+        "2026-12-30 survey",
+        "2026-12-31 greeting",
+        "2026-12-31 survey",
+      ]
+    );
   });
 
   it("keeps the seven send times", () => {

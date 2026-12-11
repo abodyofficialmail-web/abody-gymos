@@ -161,6 +161,16 @@ export function yearReviewReminderSlotById(id: string): YearReviewReminderSlot |
   return YEAR_REVIEW_REMINDER_SLOTS.find((item) => item.id === id) ?? null;
 }
 
+/** テストアカウントへ届ける順。31日は挨拶だけを先に、そのあと未回答向け。 */
+export function yearReviewReminderPreviewSequence(): { id: string; mode: "survey" | "greeting" }[] {
+  const sequence: { id: string; mode: "survey" | "greeting" }[] = [];
+  for (const item of YEAR_REVIEW_REMINDER_SLOTS) {
+    if (item.greetingText) sequence.push({ id: item.id, mode: "greeting" });
+    sequence.push({ id: item.id, mode: "survey" });
+  }
+  return sequence;
+}
+
 type JstParts = { date: string; hour: number };
 
 export function jstParts(now: Date): JstParts {

@@ -8,6 +8,7 @@ import {
   normalizeMemberCode,
   yearReviewReminderLedgerReason,
   yearReviewReminderMode,
+  yearReviewReminderPreviewSequence,
   yearReviewReminderSlotAt,
   yearReviewReminderSlotById,
   type YearReviewLineMessage,
@@ -198,25 +199,57 @@ export async function sendYearReviewReminders(
 export async function sendYearReviewReminderPreview(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: SupabaseClient<any>,
-  slotId: string
-): Promise<{ ok: boolean; slot: string; memberCode: string; error?: string }> {
+  slotId: string,
+  mode: "survey" | "greeting" = "survey"
+): Promise<{ ok: boolean; slot: string; mode: "survey" | "greeting"; memberCode: string; error?: string }> {
   const slot = yearReviewReminderSlotById(slotId);
-  if (!slot) return { ok: false, slot: slotId, memberCode: PREVIEW_CODE, error: "unknown_slot" };
+  if (!slot) return { ok: false, slot: slotId, mode, memberCode: PREVIEW_CODE, error: "unknown_slot" };
+  if (mode === "greeting" && !slot.greetingText) {
+    return { ok: false, slot: slotId, mode, memberCode: PREVIEW_CODE, error: "no_greeting" };
+  }
   const { data, error } = await supabase
     .from("members")
     .select("id, member_code, name, display_name, membership_status, line_user_id, line_channel_key")
     .eq("member_code", PREVIEW_CODE)
     .maybeSingle();
   if (error || !data?.id || !data.line_user_id) {
-    return { ok: false, slot: slotId, memberCode: PREVIEW_CODE, error: error?.message || "no_member" };
+    return { ok: false, slot: slotId, mode, memberCode: PREVIEW_CODE, error: error?.message || "no_member" };
   }
   const line = linePushTokenForMemberRow(data);
-  if (!line.token) return { ok: false, slot: slotId, memberCode: PREVIEW_CODE, error: "no_token" };
-  if (!signYearReviewPayload({ member_id: data.id, invite_id: null })) {
-    return { ok: false, slot: slotId, memberCode: PREVIEW_CODE, error: "no_sign" };
+  if (!line.token) return { ok: false, slot: slotId, mode, memberCode: PREVIEW_CODE, error: "no_token" };
+  let surveyUrl = "";
+  if (mode === "survey") {
+    if (!signYearReviewPayload({ member_id: data.id, invite_id: null })) {
+      return { ok: false, slot: slotId, mode, memberCode: PREVIEW_CODE, error: "no_sign" };
+    }
+    surveyUrl = yearReviewPageUrl(appUrl(), { member_id: data.id, invite_id: null });
   }
-  const surveyUrl = yearReviewPageUrl(appUrl(), { member_id: data.id, invite_id: null });
-  const pushed = await pushMessages(line.token, data.line_user_id, buildYearReviewReminderMessages(slot, "survey", surveyUrl));
-  if (!pushed.ok) return { ok: false, slot: slotId, memberCode: PREVIEW_CODE, error: pushed.body || "line_push_failed" };
-  return { ok: true, slot: slotId, memberCode: PREVIEW_CODE };
+  const pushed = await pushMessages(
+    line.token,
+    data.line_user_id,
+    buildYearReviewReminderMessages(slot, mode, surveyUrl)
+  );
+  if (!pushed.ok) return { ok: false, slot: slotId, mode, memberCode: PREVIEW_CODE, error: pushed.body || "line_push_failed" };
+  return { ok: true, slot: slotId, mode, memberCode: PREVIEW_CODE };
+}
+
+export async function sendAllYearReviewReminderPreviews(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any>
+): Promise<{
+  ok: boolean;
+  memberCode: string;
+  sent: { slot: string; mode: "survey" | "greeting" }[];
+  failed: { slot: string; mode: "survey" | "greeting"; error: string } | null;
+}> {
+  const sent: { slot: string; mode: "survey" | "greeting" }[] = [];
+  for (const item of yearReviewReminderPreviewSequence()) {
+    const result = await sendYearReviewReminderPreview(supabase, item.id, item.mode);
+    if (!result.ok) {
+      return { ok: false, memberCode: PREVIEW_CODE, sent, failed: { slot: item.id, mode: item.mode, error: result.error || "failed" } };
+    }
+    sent.push({ slot: item.id, mode: item.mode });
+    await sleep(400);
+  }
+  return { ok: true, memberCode: PREVIEW_CODE, sent, failed: null };
 }

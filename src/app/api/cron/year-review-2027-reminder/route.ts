@@ -1,5 +1,9 @@
 import { jsonResponse } from "@/app/api/booking-v2/_cors";
-import { sendYearReviewReminderPreview, sendYearReviewReminders } from "@/lib/yearReview2027ReminderSend";
+import {
+  sendAllYearReviewReminderPreviews,
+  sendYearReviewReminderPreview,
+  sendYearReviewReminders,
+} from "@/lib/yearReview2027ReminderSend";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 300;
@@ -24,10 +28,19 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const memberCode = url.searchParams.get("member_code")?.trim().toUpperCase() ?? "";
     const slot = url.searchParams.get("slot")?.trim() ?? "";
+    const all = url.searchParams.get("all") === "1";
+    const modeParam = url.searchParams.get("mode")?.trim() ?? "survey";
     const supabase = createSupabaseServiceClient();
-    if (memberCode || slot) {
-      if (memberCode !== "EBI020" || !slot) return jsonResponse({ error: "preview_only_ebi020" }, 400);
-      const preview = await sendYearReviewReminderPreview(supabase, slot);
+    if (memberCode || slot || all) {
+      if (memberCode !== "EBI020") return jsonResponse({ error: "preview_only_ebi020" }, 400);
+      if (all) {
+        const preview = await sendAllYearReviewReminderPreviews(supabase);
+        return jsonResponse(preview, preview.ok ? 200 : 500);
+      }
+      if (!slot || (modeParam !== "survey" && modeParam !== "greeting")) {
+        return jsonResponse({ error: "preview_only_ebi020" }, 400);
+      }
+      const preview = await sendYearReviewReminderPreview(supabase, slot, modeParam);
       return jsonResponse(preview, preview.ok ? 200 : 500);
     }
     const line = await sendYearReviewReminders(supabase);
