@@ -7,10 +7,14 @@ export const maxDuration = 300;
 function mustCronAuth(req: Request): boolean {
   const reportSecret = process.env.REPORT_CRON_SECRET?.trim();
   const cronSecret = process.env.CRON_SECRET?.trim();
+  const gateSecret = process.env.TRAINER_GATE_SECRET?.trim();
   const got = req.headers.get("x-cron-secret") ?? "";
+  const testKey = req.headers.get("x-goal-hearing-test-key") ?? "";
   const auth = req.headers.get("authorization") ?? "";
-  if (reportSecret && got === reportSecret) return true;
-  if (cronSecret && auth === `Bearer ${cronSecret}`) return true;
+  const bearer = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
+  if (reportSecret && (got === reportSecret || testKey === reportSecret)) return true;
+  if (cronSecret && (auth === `Bearer ${cronSecret}` || bearer === cronSecret)) return true;
+  if (gateSecret && (testKey === gateSecret || bearer === gateSecret)) return true;
   return false;
 }
 
