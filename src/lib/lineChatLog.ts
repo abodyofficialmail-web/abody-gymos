@@ -55,12 +55,24 @@ function sentAtIso(timestampMs: number | undefined): string {
   return new Date().toISOString();
 }
 
+function chatObjectName(row: ChatRow): string {
+  const stamp = row.sent_at.replace(/[:.]/g, "-");
+  const id = (row.line_message_id || "out").replace(/[^\w.-]/g, "");
+  return `${row.line_user_id}/${stamp}-${row.direction}-${id}.json`;
+}
+
 async function insertChatRow(supabase: SupabaseClient, row: ChatRow): Promise<void> {
-  const { error } = await (supabase as SupabaseClient<any>).from("line_chat_messages").insert(row);
-  if (!error) return;
-  const code = (error as { code?: string }).code ?? "";
-  if (code === "23505") return;
-  console.error("[lineChatLog] insert failed", error.message);
+  const client = supabase as SupabaseClient<any>;
+  const { error } = await client.from("line_chat_messages").insert(row);
+  if (error) {
+    const code = (error as { code?: string }).code ?? "";
+    if (code !== "23505") console.error("[lineChatLog] insert failed", error.message);
+  }
+  const uploaded = await client.storage.from(LINE_CHAT_BUCKET).upload(chatObjectName(row), JSON.stringify(row), {
+    contentType: "application/json",
+    upsert: true,
+  });
+  if (uploaded.error) console.error("[lineChatLog] json save failed", uploaded.error.message);
 }
 
 async function storeLineImage(params: {

@@ -84,7 +84,31 @@ if (!memberCode && linked.length > 1) {
 }
 
 const member = linked[0];
-let rows;
+
+async function rowsFromStorage() {
+  const rows = [];
+  for (let offset = 0; ; offset += 100) {
+    const listed = await supabase.storage.from("line-chat-media").list(member.line_user_id, {
+      limit: 100,
+      offset,
+      sortBy: { column: "name", order: "asc" },
+    });
+    if (listed.error) throw new Error(listed.error.message);
+    const files = (listed.data ?? []).filter((item) => item.name.endsWith(".json"));
+    for (const item of files) {
+      const downloaded = await supabase.storage.from("line-chat-media").download(`${member.line_user_id}/${item.name}`);
+      if (downloaded.error || !downloaded.data) continue;
+      const row = JSON.parse(await downloaded.data.text());
+      row.id = item.name.replace(/\.json$/, "");
+      rows.push(row);
+    }
+    if ((listed.data ?? []).length < 100) break;
+  }
+  rows.sort((a, b) => String(a.sent_at).localeCompare(String(b.sent_at)));
+  return rows;
+}
+
+let rows = [];
 try {
   const fetched = await fetchAllChecked(
     supabase,
@@ -94,15 +118,20 @@ try {
     "line_chat_messages"
   );
   rows = fetched.rows;
-  console.log(JSON.stringify({ count: fetched.count, fetched: fetched.fetched }));
 } catch (e) {
   const message = e instanceof Error ? e.message : String(e);
-  if (/line_chat_messages|schema cache|does not exist/i.test(message)) {
-    console.error("line_chat_messages がまだありません。マイグレーションを本番に出してから、新しい受信が残ります。");
+  if (!/line_chat_messages|schema cache|does not exist|PGRST205/i.test(message)) {
+    console.error(message);
     process.exit(1);
   }
-  console.error(message);
-  process.exit(1);
+}
+if (rows.length === 0) {
+  try {
+    rows = await rowsFromStorage();
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
 }
 
 console.log(`${member.member_code} ${member.name ?? ""}`.trim());
