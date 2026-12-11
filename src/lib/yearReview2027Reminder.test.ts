@@ -114,15 +114,28 @@ describe("year review reminder copy", () => {
     const survey = buildYearReviewReminderMessages(slot, "survey", "https://abody.example/year-review?s=1");
     assert.equal(survey.length, 2);
     assert.equal(survey[0].type, "text");
-    assert.match(survey[0].type === "text" ? survey[0].text : "", /^ともきです！今年も一緒に体を動かしてくれて/);
+    const surveyText = survey[0].type === "text" ? survey[0].text : "";
+    assert.match(surveyText, /^今年も一緒に体を動かしてくれて、\nありがとうございます/);
+    assert.doesNotMatch(surveyText, /^ともきです/);
+    assert.match(surveyText, /\n\n/);
     assert.equal(survey[1].type, "flex");
     const greeting = buildYearReviewReminderMessages(finalSlot, "greeting", "https://abody.example/year-review");
     assert.equal(greeting.length, 1);
     assert.equal(greeting[0].type, "text");
-    assert.match(greeting[0].type === "text" ? greeting[0].text : "", /トレーナー一同でサポートしていきます/);
-    assert.doesNotMatch(greeting[0].type === "text" ? greeting[0].text : "", /アンケート/);
+    const greetingText = greeting[0].type === "text" ? greeting[0].text : "";
+    assert.match(greetingText, /トレーナー一同で\nサポートしていきます/);
+    assert.doesNotMatch(greetingText, /^ともきです/);
+    assert.doesNotMatch(greetingText, /アンケート/);
     const last = buildYearReviewReminderMessages(finalSlot, "survey", "https://abody.example/year-review?s=1");
-    assert.match(last[0].type === "text" ? last[0].text : "", /2027年の目標を今日中に預からせてください/);
+    assert.match(last[0].type === "text" ? last[0].text : "", /2027年の目標を\n今日中に預からせてください/);
     assert.doesNotMatch(last[0].type === "text" ? last[0].text : "", /23:59/);
+    for (const item of YEAR_REVIEW_REMINDER_SLOTS) {
+      assert.doesNotMatch(item.surveyText, /^ともきです/);
+      assert.match(item.surveyText, /\n\n/);
+      if (item.greetingText) {
+        assert.doesNotMatch(item.greetingText, /^ともきです/);
+        assert.match(item.greetingText, /\n\n/);
+      }
+    }
   });
 });
