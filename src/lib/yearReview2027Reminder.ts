@@ -129,12 +129,12 @@ const SURVEY_1231 = `ともきです！今年もAbodyに通ってくれて、本
 全問と写真1枚、今日中にお願いします！`;
 
 export const YEAR_REVIEW_REMINDER_SLOTS: YearReviewReminderSlot[] = [
-  slot("2026-12-12", 10, "survey", SURVEY_1212, null),
+  slot("2026-12-12", 18, "survey", SURVEY_1212, null),
   slot("2026-12-16", 18, "survey", SURVEY_1216, null),
-  slot("2026-12-20", 10, "survey", SURVEY_1220, null),
+  slot("2026-12-20", 18, "survey", SURVEY_1220, null),
   slot("2026-12-23", 18, "survey", SURVEY_1223, null),
-  slot("2026-12-27", 10, "survey", SURVEY_1227, null),
-  slot("2026-12-30", 10, "survey", SURVEY_1230, null),
+  slot("2026-12-27", 18, "survey", SURVEY_1227, null),
+  slot("2026-12-30", 18, "survey", SURVEY_1230, null),
   slot("2026-12-31", 10, "final", SURVEY_1231, GREETING_1231),
 ];
 
