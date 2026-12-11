@@ -91,6 +91,14 @@
     {
       "path": "/api/cron/trial-broadcast-20261210",
       "schedule": "15 11 10 12 *"
+    },
+    {
+      "path": "/api/cron/year-review-2027-reminder",
+      "schedule": "0 1,2 12,20,27,30,31 12 *"
+    },
+    {
+      "path": "/api/cron/year-review-2027-reminder",
+      "schedule": "0 9,10 16,23 12 *"
     }
   ]
 }
