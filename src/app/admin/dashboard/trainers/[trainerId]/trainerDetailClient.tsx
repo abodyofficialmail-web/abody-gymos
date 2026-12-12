@@ -5,6 +5,7 @@ import { DateTime } from "luxon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ShiftBreak } from "@/lib/trainerPayroll";
 import { computeTrainerDayPayroll, computeTrainerPayrollV2 } from "@/lib/trainerPayroll";
+import { compressReceiptJpeg } from "@/lib/compressReceiptJpeg";
 
 const TZ = "Asia/Tokyo";
 
@@ -53,7 +54,7 @@ type TrainerRow = {
 
 type StoreRow = { id: string; name: string };
 type TransportCostRow = { id: string; trainer_id: string | null; store_id: string | null; cost: number | null };
-type ExpenseRow = { id: string; trainer_id: string | null; title: string; amount: number | null; type: "monthly" | "daily" };
+type ExpenseRow = { id: string; trainer_id: string | null; title: string; amount: number | null; type: "monthly" | "daily"; receipt_url?: string | null };
 type ShiftBreakRow = ShiftBreak & { created_at?: string };
 
 async function apiGet<T>(path: string): Promise<T> {
@@ -364,20 +365,26 @@ export function TrainerDetailClient({ trainerId }: { trainerId: string }) {
   const [newExpenseTitle, setNewExpenseTitle] = useState("");
   const [newExpenseAmount, setNewExpenseAmount] = useState<number>(0);
   const [newExpenseType, setNewExpenseType] = useState<"monthly" | "daily">("monthly");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptInputKey, setReceiptInputKey] = useState(0);
   async function addExpense() {
-    if (!newExpenseTitle.trim()) return;
+    if (!newExpenseTitle.trim() || !receiptFile) return;
     setSaveErr(null);
     setSaveBusy(true);
     try {
+      const receipt_base64 = await compressReceiptJpeg(receiptFile);
       await apiPost<{ expense: ExpenseRow }>(`/api/trainers/${encodeURIComponent(trainerId)}/expenses`, {
         title: newExpenseTitle.trim(),
         amount: Math.max(0, Math.round(Number(newExpenseAmount) || 0)),
         type: newExpenseType,
+        receipt_base64,
       });
       await loadSettingsLists();
       setNewExpenseTitle("");
       setNewExpenseAmount(0);
       setNewExpenseType("monthly");
+      setReceiptFile(null);
+      setReceiptInputKey((key) => key + 1);
     } catch (e: unknown) {
       setSaveErr(String(e instanceof Error ? e.message : "保存に失敗しました"));
     } finally {
@@ -542,10 +549,11 @@ export function TrainerDetailClient({ trainerId }: { trainerId: string }) {
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
         <h2 className="text-sm font-bold text-slate-900">経費</h2>
+        <p className="text-xs text-slate-500">領収書の写真は必須です。</p>
         <div className="space-y-2">
           {(expenses ?? []).length === 0 ? <div className="text-sm text-slate-600">未設定</div> : null}
           {(expenses ?? []).map((ex) => (
-            <div key={ex.id} className="grid gap-2 rounded-xl border border-slate-200 px-3 py-2 sm:grid-cols-4 sm:items-center">
+            <div key={ex.id} className="grid gap-2 rounded-xl border border-slate-200 px-3 py-2 sm:grid-cols-5 sm:items-center">
               <input
                 defaultValue={ex.title}
                 className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
@@ -616,6 +624,13 @@ export function TrainerDetailClient({ trainerId }: { trainerId: string }) {
                 <option value="monthly">月額</option>
                 <option value="daily">日割り</option>
               </select>
+              {ex.receipt_url ? (
+                <a href={ex.receipt_url} target="_blank" rel="noreferrer" className="text-xs font-bold text-slate-700 underline">
+                  領収書
+                </a>
+              ) : (
+                <div className="text-xs text-slate-500">領収書なし</div>
+              )}
               <button
                 type="button"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
@@ -639,7 +654,7 @@ export function TrainerDetailClient({ trainerId }: { trainerId: string }) {
           ))}
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-4">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
           <input
             value={newExpenseTitle}
             onChange={(e) => setNewExpenseTitle(e.target.value)}
@@ -647,6 +662,18 @@ export function TrainerDetailClient({ trainerId }: { trainerId: string }) {
             placeholder="例：ウェア代"
             disabled={saveBusy}
           />
+          <label className="flex items-center rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
+            <span className="sr-only">領収書</span>
+            <input
+              key={receiptInputKey}
+              type="file"
+              accept="image/*"
+              required
+              className="w-full text-xs"
+              disabled={saveBusy}
+              onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
           <input
             type="number"
             min={0}
@@ -669,7 +696,7 @@ export function TrainerDetailClient({ trainerId }: { trainerId: string }) {
           <button
             type="button"
             onClick={() => void addExpense()}
-            disabled={saveBusy || !newExpenseTitle.trim()}
+            disabled={saveBusy || !newExpenseTitle.trim() || !receiptFile}
             className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
           >
             経費追加

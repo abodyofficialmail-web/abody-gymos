@@ -391,9 +391,9 @@ export interface Database {
         Relationships: [];
       };
       trainer_expenses: {
-        Row: { id: string; trainer_id: string | null; title: string; amount: number; type: "monthly" | "daily"; applied_month: string | null; };
-        Insert: { id?: string; trainer_id?: string | null; title?: string; amount?: number; type?: "monthly" | "daily"; applied_month?: string | null; };
-        Update: { id?: string; trainer_id?: string | null; title?: string; amount?: number; type?: "monthly" | "daily"; applied_month?: string | null; };
+        Row: { id: string; trainer_id: string | null; title: string; amount: number; type: "monthly" | "daily"; applied_month: string | null; receipt_path: string | null; };
+        Insert: { id?: string; trainer_id?: string | null; title?: string; amount?: number; type?: "monthly" | "daily"; applied_month?: string | null; receipt_path?: string | null; };
+        Update: { id?: string; trainer_id?: string | null; title?: string; amount?: number; type?: "monthly" | "daily"; applied_month?: string | null; receipt_path?: string | null; };
         Relationships: [];
       };
       trainer_shift_breaks: {
