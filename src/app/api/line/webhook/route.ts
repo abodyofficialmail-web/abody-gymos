@@ -469,6 +469,7 @@ export async function POST(request: Request) {
               storeName: `${trialChannel.storeName}店`,
               startAt: offered.startAt,
               endAt: offered.endAt,
+              test: offered.test,
             }) as LineOutbound,
           ]);
           continue;
@@ -483,6 +484,7 @@ export async function POST(request: Request) {
             displayName,
             startAt: offered.startAt,
             endAt: offered.endAt,
+            test: offered.test,
           });
           await replyLineMessages(detected.token, replyToken, [
             { type: "text", text: booked.ok ? booked.customerText : booked.text },

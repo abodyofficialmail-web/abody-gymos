@@ -38,6 +38,7 @@ const bodySchema = z.object({
         time_label: z.string().trim().min(1).max(40),
         start_at: z.string().trim().min(16),
         end_at: z.string().trim().min(16),
+        test: z.boolean().optional(),
       })
     )
     .min(1)
@@ -143,6 +144,7 @@ export async function POST(req: Request) {
         timeLabel: card.time_label,
         startAt: card.start_at,
         endAt: card.end_at,
+        test: card.test === true,
       })),
     });
     const res = await fetch("https://api.line.me/v2/bot/message/push", {

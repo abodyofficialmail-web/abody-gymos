@@ -89,6 +89,24 @@ describe("trial offer line", () => {
     assert.doesNotMatch(encoded, /displayText/);
     const parsed = parseTrialOfferSlot(`tok|${startAt}|${endAt}`);
     assert.equal(parsed?.kind, "confirm");
+    assert.equal(parsed?.test, false);
     assert.equal(parseTrialOfferSlot("trial-campaign"), null);
+  });
+
+  it("keeps a test card bookable only from that card", () => {
+    const startAt = "2026-12-20T11:00:00.000Z";
+    const endAt = "2026-12-20T12:00:00.000Z";
+    const messages = buildTrialOfferMessages({
+      text: "テスト枠です。",
+      storeName: "新宿店",
+      cards: [{ dateLabel: "12月20日（日）", timeLabel: "20:00〜21:00", startAt, endAt, test: true }],
+    });
+    const encoded = JSON.stringify(messages);
+    assert.match(encoded, /task\|2026-12-20T11:00:00.000Z\|2026-12-20T12:00:00.000Z\|t/);
+    const confirm = buildTrialOfferConfirmMessage({ storeName: "新宿店", startAt, endAt, test: true });
+    assert.match(JSON.stringify(confirm), /tok\|2026-12-20T11:00:00.000Z\|2026-12-20T12:00:00.000Z\|t/);
+    const parsed = parseTrialOfferSlot(`tok|${startAt}|${endAt}|t`);
+    assert.equal(parsed?.kind, "confirm");
+    assert.equal(parsed?.test, true);
   });
 });

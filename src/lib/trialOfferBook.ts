@@ -28,6 +28,8 @@ export async function confirmTrialOfferSlot(params: {
   displayName: string;
   startAt: string;
   endAt: string;
+  /** 会員の空きを塞がず、このカードからだけ詳細を返す。 */
+  test?: boolean;
 }): Promise<{ ok: true; customerText: string; groupText: string } | { ok: false; text: string }> {
   const source = trialLineSourceTag(params.channelKey);
   const storeResult = await params.supabase.from("stores").select("id, name").eq("name", params.storeName).maybeSingle();
@@ -42,6 +44,7 @@ export async function confirmTrialOfferSlot(params: {
     .limit(30);
   if (owned.error) return { ok: false, text: "予約を確認できませんでした。もう一度押してください。" };
   const mine = ((owned.data ?? []) as OfferRow[]).filter((row) => String(row.notes ?? "").includes(`created_from=${source}`));
+  if (params.test) return confirmTestOffer({ ...params, source, storeId, mine });
   const held = mine.find((row) => row.blocks_capacity === true);
   if (held) {
     return {
@@ -134,6 +137,75 @@ export async function confirmTrialOfferSlot(params: {
     trainerName,
   });
   return { ok: true, customerText, groupText };
+}
+
+async function confirmTestOffer(params: {
+  supabase: SupabaseClient;
+  source: string;
+  storeId: string;
+  storeName: string;
+  lineUserId: string;
+  displayName: string;
+  startAt: string;
+  endAt: string;
+  mine: OfferRow[];
+}): Promise<{ ok: true; customerText: string; groupText: string } | { ok: false; text: string }> {
+  const guestName = params.displayName.trim() || "お客";
+  const customerText = trialConfirmCustomerLine({
+    name: guestName,
+    storeName: params.storeName,
+    startAt: params.startAt,
+    endAt: params.endAt,
+  });
+  const existing = params.mine.find(
+    (row) =>
+      String(row.notes ?? "").includes("offer=test") &&
+      sameInstant(row.start_at, params.startAt) &&
+      sameInstant(row.end_at, params.endAt)
+  );
+  if (existing) return { ok: true, customerText, groupText: "" };
+
+  const inserted = await params.supabase
+    .from("reservations")
+    .insert({
+      store_id: params.storeId,
+      member_id: null,
+      trainer_id: null,
+      guest_name: guestName.slice(0, 80),
+      blocks_capacity: false,
+      start_at: params.startAt,
+      end_at: params.endAt,
+      session_type: "store",
+      status: "confirmed",
+      notes: `created_from=${params.source}|line=${params.lineUserId}|rank=1|kind=|phone=|email=|offer=test`,
+    })
+    .select("id")
+    .single();
+  if (inserted.error || !inserted.data) return { ok: false, text: "予約を保存できませんでした。もう一度押してください。" };
+
+  try {
+    await insertReservationChangeLog(params.supabase, {
+      reservation_id: String(inserted.data.id),
+      member_id: null,
+      action: "create",
+      source: "member_page",
+      actor_type: "member",
+      actor_label: `体験テスト ${guestName}`,
+      after_status: "confirmed",
+      after_start_at: params.startAt,
+      after_end_at: params.endAt,
+      after_store_id: params.storeId,
+    });
+  } catch (error) {
+    console.error("trial offer test log", error instanceof Error ? error.message : error);
+  }
+  return { ok: true, customerText, groupText: "" };
+}
+
+function sameInstant(left: string, right: string): boolean {
+  const a = Date.parse(left);
+  const b = Date.parse(right);
+  return Number.isFinite(a) && a === b;
 }
 
 function heldCustomerText(row: OfferRow, storeName: string, displayName: string): string {

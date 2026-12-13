@@ -7,11 +7,14 @@ export type TrialOfferCard = {
   timeLabel: string;
   startAt: string;
   endAt: string;
+  /** 会員の空き枠には出さず、このカードからだけ確定する。 */
+  test?: boolean;
 };
 
 export type TrialOfferSlot = {
   startAt: string;
   endAt: string;
+  test: boolean;
 };
 
 export type NamedLineUser = {
@@ -38,17 +41,18 @@ export function matchTrialOfferRecipient(
   return { ok: false, reason: "not_found", names: [] };
 }
 
-export function trialOfferAskData(startAt: string, endAt: string): string {
-  return `task|${startAt}|${endAt}`;
+export function trialOfferAskData(startAt: string, endAt: string, test = false): string {
+  return test ? `task|${startAt}|${endAt}|t` : `task|${startAt}|${endAt}`;
 }
 
-export function trialOfferConfirmData(startAt: string, endAt: string): string {
-  return `tok|${startAt}|${endAt}`;
+export function trialOfferConfirmData(startAt: string, endAt: string, test = false): string {
+  return test ? `tok|${startAt}|${endAt}|t` : `tok|${startAt}|${endAt}`;
 }
 
 export function parseTrialOfferSlot(data: string): ({ kind: "ask" | "confirm" } & TrialOfferSlot) | null {
-  const [kind, startAt = "", endAt = ""] = data.split("|");
+  const [kind, startAt = "", endAt = "", flag = ""] = data.split("|");
   if (kind !== "task" && kind !== "tok") return null;
+  if (flag && flag !== "t") return null;
   const start = DateTime.fromISO(startAt, { setZone: true });
   const end = DateTime.fromISO(endAt, { setZone: true });
   if (!start.isValid || !end.isValid || end <= start) return null;
@@ -56,6 +60,7 @@ export function parseTrialOfferSlot(data: string): ({ kind: "ask" | "confirm" } 
     kind: kind === "task" ? "ask" : "confirm",
     startAt: start.toUTC().toISO() ?? "",
     endAt: end.toUTC().toISO() ?? "",
+    test: flag === "t",
   };
 }
 
@@ -68,7 +73,7 @@ export function trialOfferWhenLabels(startAt: string, endAt: string): { dateLabe
   };
 }
 
-export function buildTrialOfferConfirmMessage(input: { storeName: string } & TrialOfferSlot): object {
+export function buildTrialOfferConfirmMessage(input: { storeName: string; test?: boolean } & Omit<TrialOfferSlot, "test">): object {
   const labels = trialOfferWhenLabels(input.startAt, input.endAt);
   return {
     type: "flex",
@@ -93,7 +98,7 @@ export function buildTrialOfferConfirmMessage(input: { storeName: string } & Tri
             action: {
               type: "postback",
               label: "確定する",
-              data: trialOfferConfirmData(input.startAt, input.endAt),
+              data: trialOfferConfirmData(input.startAt, input.endAt, input.test === true),
             },
           },
         ],
@@ -139,7 +144,7 @@ function slotBubble(storeName: string, card: TrialOfferCard): object {
           action: {
             type: "postback",
             label: "この枠で予約する",
-            data: trialOfferAskData(card.startAt, card.endAt),
+            data: trialOfferAskData(card.startAt, card.endAt, card.test === true),
           },
         },
       ],
