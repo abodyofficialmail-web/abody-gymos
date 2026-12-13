@@ -120,7 +120,9 @@ export async function POST(req: Request) {
           error: matched.reason,
           names: matched.names,
           checked: people.length,
+          seen: people.length <= 40 ? people.map((person) => person.displayName) : [],
           follower_list: followers.error ? "unavailable" : "ok",
+          follower_error: followers.error ? followers.error.slice(0, 180) : "",
         },
         404
       );
