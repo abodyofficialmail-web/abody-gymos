@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { trainerIdsForStoreSlot } from "./onShiftTrainers";
+import { storeShiftWindowCoversSlot } from "./onShiftTrainers";
 import { trialLineSourceTag, type TrialLineChannelKey } from "./lineTrialChannel";
 import { insertReservationChangeLog } from "./reservationChangeLog";
 import { trialGuestName, trialKindLabel } from "./trialBookingInbox";
@@ -65,9 +65,8 @@ export async function confirmTrialOfferSlot(params: {
   const blocked = (overlap.data ?? []).some((row) => row.blocks_capacity !== false);
   if (blocked) return { ok: false, text: "この時間はすでに予約が入っています。別のカードを選んでください。" };
 
-  const trainerIds = await trainerIdsForStoreSlot(params.supabase, storeId, params.startAt, params.endAt);
-  const trainerId = trainerIds[0] ?? "";
-  if (!trainerId) return { ok: false, text: "この時間は担当がいないため、確定できません。別のカードを選んでください。" };
+  const storeOpen = await storeShiftWindowCoversSlot(params.supabase, storeId, params.startAt, params.endAt);
+  if (!storeOpen) return { ok: false, text: "この時間は店舗の営業時間外のため、確定できません。別のカードを選んでください。" };
 
   const sample = mine[0];
   const notes = String(sample?.notes ?? "");
@@ -77,14 +76,13 @@ export async function confirmTrialOfferSlot(params: {
   const email = noteField(notes, "email");
   const kindKey = noteField(notes, "kind");
   const kind = trialKindLabel(kindKey);
-  const trainerName = await trainerLabel(params.supabase, trainerId);
 
   const inserted = await params.supabase
     .from("reservations")
     .insert({
       store_id: storeId,
       member_id: null,
-      trainer_id: trainerId,
+      trainer_id: null,
       guest_name: guestName.slice(0, 80),
       blocks_capacity: true,
       start_at: params.startAt,
@@ -134,7 +132,7 @@ export async function confirmTrialOfferSlot(params: {
     kind,
     startAt: params.startAt,
     endAt: params.endAt,
-    trainerName,
+    trainerName: "",
   });
   return { ok: true, customerText, groupText };
 }
@@ -218,9 +216,4 @@ function heldCustomerText(row: OfferRow, storeName: string, displayName: string)
   });
 }
 
-async function trainerLabel(supabase: SupabaseClient, trainerId: string | null): Promise<string> {
-  if (!trainerId) return "担当";
-  const trainer = await supabase.from("trainers").select("display_name").eq("id", trainerId).maybeSingle();
-  return String(trainer.data?.display_name ?? "").trim() || "担当";
-}
 

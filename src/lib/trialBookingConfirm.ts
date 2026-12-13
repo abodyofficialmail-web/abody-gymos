@@ -138,6 +138,8 @@ export function trialConfirmTrainerGroupLine(input: {
   ];
   if (input.phone) lines.push(`電話：${input.phone}`);
   if (input.email) lines.push(`メール：${input.email}`);
-  lines.push(`体験内容：${input.kind}`, `日時：${trialSlotLabel(input.startAt, input.endAt)}`, `担当：${input.trainerName}`);
+  lines.push(`体験内容：${input.kind}`, `日時：${trialSlotLabel(input.startAt, input.endAt)}`);
+  const trainerName = input.trainerName.trim();
+  if (trainerName) lines.push(`担当：${trainerName}`);
   return lines.join("\n");
 }

@@ -60,6 +60,17 @@ describe("trial booking confirm", () => {
     assert.match(group, /【体験予約が確定しました】/);
     assert.match(group, /電話：09066743843/);
     assert.match(group, /担当：山田/);
+    const unassigned = trialConfirmTrainerGroupLine({
+      storeName: "新宿",
+      name: "松浦大樹",
+      phone: "",
+      kind: "トレーニングとストレッチ",
+      startAt: "2026-12-20T05:00:00.000Z",
+      endAt: "2026-12-20T06:00:00.000Z",
+      trainerName: "",
+    });
+    assert.match(unassigned, /日時：12月20日（日） 14:00〜15:00/);
+    assert.doesNotMatch(unassigned, /担当/);
     const shinjuku = trialConfirmCustomerLine({
       name: "テスト",
       storeName: "新宿",

@@ -20,6 +20,23 @@ function rangesOverlap(aStart: number, aEnd: number, bStart: number, bEnd: numbe
   return aStart < bEnd && aEnd > bStart;
 }
 
+/** 体験の確定に使う。休憩で誰も空いていなくても、出勤時間の内側なら店舗は開いている。 */
+export function shiftWindowCoversSlot(params: {
+  shifts: Array<Pick<ShiftForOnShift, "start_local" | "end_local" | "is_break">>;
+  slotStartMin: number;
+  slotEndMin: number;
+}): boolean {
+  const { shifts, slotStartMin, slotEndMin } = params;
+  if (!(slotEndMin > slotStartMin) || Number.isNaN(slotStartMin) || Number.isNaN(slotEndMin)) return false;
+  return shifts.some((shift) => {
+    if (shift.is_break) return false;
+    const shiftStart = parseLocalTimeToMinutes(shift.start_local);
+    const shiftEnd = parseLocalTimeToMinutes(shift.end_local);
+    if (!(shiftEnd > shiftStart) || Number.isNaN(shiftStart) || Number.isNaN(shiftEnd)) return false;
+    return slotStartMin >= shiftStart && slotEndMin <= shiftEnd;
+  });
+}
+
 /** その時間枠にシフトが入っているトレーナー（休憩中は除く。予約の有無は見ない） */
 export function trainerIdsOnShiftForSlot(params: {
   shifts: ShiftForOnShift[];
@@ -107,6 +124,25 @@ async function loadBreaksByShiftId(supabase: any, shiftIds: string[]): Promise<M
     map.set(id, arr);
   }
   return map;
+}
+
+/** 出勤時間の内側か。休憩では落とさない。 */
+export async function storeShiftWindowCoversSlot(
+  supabase: any,
+  storeId: string,
+  startAt: string,
+  endAt: string
+): Promise<boolean> {
+  const start = DateTime.fromISO(startAt).setZone("Asia/Tokyo");
+  const end = DateTime.fromISO(endAt).setZone("Asia/Tokyo");
+  const ymd = start.toISODate() || "";
+  if (!storeId || !ymd || !start.isValid || !end.isValid) return false;
+  const shifts = await loadShiftsForStoreDate(supabase, storeId, ymd);
+  return shiftWindowCoversSlot({
+    shifts,
+    slotStartMin: start.hour * 60 + start.minute,
+    slotEndMin: end.hour * 60 + end.minute,
+  });
 }
 
 /** その時間に出勤しているトレーナーID（休憩中は除く。予約の有無は見ない） */
