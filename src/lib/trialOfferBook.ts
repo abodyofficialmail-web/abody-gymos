@@ -46,7 +46,7 @@ export async function confirmTrialOfferSlot(params: {
   if (held) {
     return {
       ok: true,
-      customerText: `すでにこの内容で確定しています。\n\n${customerText(held, params.storeName, params.displayName)}`,
+      customerText: `すでにこの内容で確定しています。\n\n${heldCustomerText(held, params.storeName, params.displayName)}`,
       groupText: "",
     };
   }
@@ -136,7 +136,7 @@ export async function confirmTrialOfferSlot(params: {
   return { ok: true, customerText, groupText };
 }
 
-function customerText(row: OfferRow, storeName: string, displayName: string): string {
+function heldCustomerText(row: OfferRow, storeName: string, displayName: string): string {
   const name = trialGuestName(row.guest_name);
   return trialConfirmCustomerLine({
     name: name !== "名前なし" ? name : displayName || "お客",
