@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { storeShiftWindowCoversSlot } from "./onShiftTrainers";
+import { effectiveBookingCapacity } from "./bookingStoreCapacity";
+import { trialOfferShiftContext } from "./onShiftTrainers";
 import { trialLineSourceTag, type TrialLineChannelKey } from "./lineTrialChannel";
 import { insertReservationChangeLog } from "./reservationChangeLog";
 import { trialGuestName, trialKindLabel } from "./trialBookingInbox";
@@ -62,11 +63,22 @@ export async function confirmTrialOfferSlot(params: {
     .gt("end_at", params.startAt)
     .neq("status", "cancelled");
   if (overlap.error) return { ok: false, text: "空きを確認できませんでした。もう一度押してください。" };
-  const blocked = (overlap.data ?? []).some((row) => row.blocks_capacity !== false);
-  if (blocked) return { ok: false, text: "この時間はすでに予約が入っています。別のカードを選んでください。" };
-
-  const storeOpen = await storeShiftWindowCoversSlot(params.supabase, storeId, params.startAt, params.endAt);
-  if (!storeOpen) return { ok: false, text: "この時間は店舗の営業時間外のため、確定できません。別のカードを選んでください。" };
+  const blockingCount = (overlap.data ?? []).filter((row) => row.blocks_capacity !== false).length;
+  const shift = await trialOfferShiftContext(params.supabase, storeId, params.startAt, params.endAt);
+  if (shift.windowTrainerIds.length === 0) {
+    return { ok: false, text: "この時間は店舗の営業時間外のため、確定できません。別のカードを選んでください。" };
+  }
+  const capacity = effectiveBookingCapacity({
+    storeName: params.storeName,
+    trainerCount: shift.windowTrainerIds.length,
+  });
+  if (blockingCount >= capacity) {
+    return { ok: false, text: "この時間はすでに予約が入っています。別のカードを選んでください。" };
+  }
+  const duringBreak = shift.freeTrainerIds.length === 0;
+  const cover = duringBreak ? await daikiTrainer(params.supabase) : null;
+  const trainerId = shift.freeTrainerIds[0] ?? cover?.id ?? null;
+  const trainerName = duringBreak ? "だいき" : "";
 
   const sample = mine[0];
   const notes = String(sample?.notes ?? "");
@@ -82,7 +94,7 @@ export async function confirmTrialOfferSlot(params: {
     .insert({
       store_id: storeId,
       member_id: null,
-      trainer_id: null,
+      trainer_id: trainerId,
       guest_name: guestName.slice(0, 80),
       blocks_capacity: true,
       start_at: params.startAt,
@@ -132,7 +144,7 @@ export async function confirmTrialOfferSlot(params: {
     kind,
     startAt: params.startAt,
     endAt: params.endAt,
-    trainerName: "",
+    trainerName,
   });
   return { ok: true, customerText, groupText };
 }
@@ -198,6 +210,22 @@ async function confirmTestOffer(params: {
     console.error("trial offer test log", error instanceof Error ? error.message : error);
   }
   return { ok: true, customerText, groupText: "" };
+}
+
+async function daikiTrainer(supabase: SupabaseClient): Promise<{ id: string } | null> {
+  const listed = await supabase
+    .from("trainers")
+    .select("id, display_name")
+    .eq("is_active", true)
+    .or("display_name.ilike.%ダイキ%,display_name.ilike.%だいき%")
+    .limit(8);
+  const rows = (listed.data ?? []) as Array<{ id: string; display_name: string | null }>;
+  const exact = rows.find((row) => {
+    const name = String(row.display_name ?? "").trim();
+    return name === "だいき" || name === "ダイキ";
+  });
+  const id = String((exact ?? rows[0])?.id ?? "");
+  return id ? { id } : null;
 }
 
 function sameInstant(left: string, right: string): boolean {

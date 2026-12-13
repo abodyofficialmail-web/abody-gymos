@@ -1,12 +1,20 @@
 import { DateTime } from "luxon";
 
-/** シフトが複数重なっても同時予約枠を1つに固定する店舗 */
-const SINGLE_SLOT_STORE_NAMES = new Set(["新宿"]);
+/** ブースが1つの店舗。誰か入っていれば、その時間は取れない。 */
+const SINGLE_BOOTH_STORE_NAMES = new Set(["新宿", "恵比寿"]);
+/** ブースが2つの店舗。1人入っていても、もう1枠は取れる。 */
+const TWO_BOOTH_STORE_NAMES = new Set(["上野", "桜木町"]);
 const TZ = "Asia/Tokyo";
+
+export function storeNameKey(storeName?: string | null): string {
+  return String(storeName ?? "")
+    .trim()
+    .replace(/店$/, "");
+}
 
 /**
  * 店舗ごとの同時予約可能数を返す。
- * 通常はシフト人数＝capacity。新宿店のみ常に最大1。
+ * 新宿・恵比寿は1。上野・桜木町は2。それ以外はシフト人数。
  */
 export function effectiveBookingCapacity(params: {
   storeName?: string | null;
@@ -14,8 +22,9 @@ export function effectiveBookingCapacity(params: {
 }): number {
   const { storeName, trainerCount } = params;
   if (trainerCount <= 0) return 0;
-  const name = String(storeName ?? "").trim();
-  if (SINGLE_SLOT_STORE_NAMES.has(name)) return 1;
+  const name = storeNameKey(storeName);
+  if (SINGLE_BOOTH_STORE_NAMES.has(name)) return 1;
+  if (TWO_BOOTH_STORE_NAMES.has(name)) return 2;
   return trainerCount;
 }
 

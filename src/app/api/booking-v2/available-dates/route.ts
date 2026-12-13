@@ -321,8 +321,8 @@ export async function GET(request: Request) {
     }
     // busyByTrainerDate: key = `${YYYY-MM-DD}|${trainer_id}`（trainer_idがある予約のみ）
     const busyByTrainerDate = new Map<string, { start: number; end: number }[]>();
-    // unassignedByDate: key = `${YYYY-MM-DD}`（trainer_id=null の予約は「その時間帯の容量」を消費する）
-    const unassignedByDate = new Map<string, { start: number; end: number }[]>();
+    // blockingByDate: ブースを使う予約。担当がシフト外でも1枠として数える。
+    const blockingByDate = new Map<string, { start: number; end: number }[]>();
     for (const r of resRaw ?? []) {
       if ((r as any).blocks_capacity === false) continue;
       const tId = (r as any).trainer_id as string | null;
@@ -332,16 +332,14 @@ export async function GET(request: Request) {
       const eMs = DateTime.fromISO(eIso).toMillis();
       const dateYmd = DateTime.fromISO(sIso).setZone(zone).toISODate();
       if (!dateYmd) continue;
+      const blocking = blockingByDate.get(dateYmd) ?? [];
+      blocking.push({ start: sMs, end: eMs });
+      blockingByDate.set(dateYmd, blocking);
       if (tId) {
         const key = `${dateYmd}|${tId}`;
         const arr = busyByTrainerDate.get(key) ?? [];
         arr.push({ start: sMs, end: eMs });
         busyByTrainerDate.set(key, arr);
-      } else {
-        const key = `${dateYmd}`;
-        const arr = unassignedByDate.get(key) ?? [];
-        arr.push({ start: sMs, end: eMs });
-        unassignedByDate.set(key, arr);
       }
     }
     // NOTE:
@@ -479,14 +477,14 @@ export async function GET(request: Request) {
     // dayごとに「予約可能な時間枠数」を算出（capacity > used の枠だけ数える）
     for (const [day, slotMap] of freeTrainerSetByDateSlotKey.entries()) {
       const seBySlot = startEndByDateSlotKey.get(day) ?? new Map();
-      const unassigned = unassignedByDate.get(day) ?? [];
+      const blocking = blockingByDate.get(day) ?? [];
       let availableSlotCount = 0;
       for (const [slotKey, trainerSet] of slotMap.entries()) {
         const se = seBySlot.get(slotKey);
         if (!se) continue;
         const slotStartMs = DateTime.fromISO(se.start_at).toMillis();
         const slotEndMs = DateTime.fromISO(se.end_at).toMillis();
-        const used = unassigned.reduce(
+        const used = blocking.reduce(
           (acc, r) => acc + (overlapsMs(r.start, r.end, slotStartMs, slotEndMs) ? 1 : 0),
           0
         );

@@ -20,6 +20,30 @@ function rangesOverlap(aStart: number, aEnd: number, bStart: number, bEnd: numbe
   return aStart < bEnd && aEnd > bStart;
 }
 
+/** 休憩を除かず、出勤時間の内側にいるトレーナー。 */
+export function trainerIdsInShiftWindow(params: {
+  shifts: Array<Pick<ShiftForOnShift, "trainer_id" | "start_local" | "end_local" | "is_break">>;
+  slotStartMin: number;
+  slotEndMin: number;
+}): string[] {
+  const { shifts, slotStartMin, slotEndMin } = params;
+  if (!(slotEndMin > slotStartMin) || Number.isNaN(slotStartMin) || Number.isNaN(slotEndMin)) return [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const shift of shifts) {
+    if (shift.is_break) continue;
+    const trainerId = String(shift.trainer_id ?? "").trim();
+    if (!trainerId || seen.has(trainerId)) continue;
+    const shiftStart = parseLocalTimeToMinutes(shift.start_local);
+    const shiftEnd = parseLocalTimeToMinutes(shift.end_local);
+    if (!(shiftEnd > shiftStart) || Number.isNaN(shiftStart) || Number.isNaN(shiftEnd)) continue;
+    if (slotStartMin < shiftStart || slotEndMin > shiftEnd) continue;
+    seen.add(trainerId);
+    ids.push(trainerId);
+  }
+  return ids;
+}
+
 /** 体験の確定に使う。休憩で誰も空いていなくても、出勤時間の内側なら店舗は開いている。 */
 export function shiftWindowCoversSlot(params: {
   shifts: Array<Pick<ShiftForOnShift, "start_local" | "end_local" | "is_break">>;
@@ -124,6 +148,37 @@ async function loadBreaksByShiftId(supabase: any, shiftIds: string[]): Promise<M
     map.set(id, arr);
   }
   return map;
+}
+
+export type TrialOfferShiftContext = {
+  /** 出勤時間の内側。休憩中でも含む。 */
+  windowTrainerIds: string[];
+  /** 枠の全体が休憩と重ならないトレーナー。 */
+  freeTrainerIds: string[];
+};
+
+/** 体験カードの確定で、休憩中かどうかと出勤の有無を一度に見る。 */
+export async function trialOfferShiftContext(
+  supabase: any,
+  storeId: string,
+  startAt: string,
+  endAt: string
+): Promise<TrialOfferShiftContext> {
+  const start = DateTime.fromISO(startAt).setZone("Asia/Tokyo");
+  const end = DateTime.fromISO(endAt).setZone("Asia/Tokyo");
+  const ymd = start.toISODate() || "";
+  if (!storeId || !ymd || !start.isValid || !end.isValid) return { windowTrainerIds: [], freeTrainerIds: [] };
+  const shifts = await loadShiftsForStoreDate(supabase, storeId, ymd);
+  const breaks = await loadBreaksByShiftId(
+    supabase,
+    shifts.map((shift) => shift.id)
+  );
+  const slotStartMin = start.hour * 60 + start.minute;
+  const slotEndMin = end.hour * 60 + end.minute;
+  return {
+    windowTrainerIds: trainerIdsInShiftWindow({ shifts, slotStartMin, slotEndMin }),
+    freeTrainerIds: trainerIdsOnShiftForSlot({ shifts, breaksByShiftId: breaks, slotStartMin, slotEndMin }),
+  };
 }
 
 /** 出勤時間の内側か。休憩では落とさない。 */
