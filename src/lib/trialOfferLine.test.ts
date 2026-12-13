@@ -40,5 +40,18 @@ describe("trial offer line", () => {
     const encoded = JSON.stringify(flex);
     assert.match(encoded, /この枠で予約する/);
     assert.match(encoded, /12月28日（月）12:00〜13:00で予約します/);
+    assert.match(encoded, /ご予約フォームをお送りいただき、ありがとうございます。/);
+    assert.doesNotMatch(encoded, /カードを横にスライド/);
+  });
+
+  it("uses the given preview text before the talk is opened", () => {
+    const messages = buildTrialOfferMessages({
+      text: "本文",
+      storeName: "新宿店",
+      altText: "【ご予約の案内】松浦大樹様　ご予約フォームをお送りいただきありがとうございます！Abody新宿店です☺️",
+      cards: [{ dateLabel: "12月20日（日）", timeLabel: "9:00〜10:00", replyText: "12月20日（日）9:00〜10:00で予約します" }],
+    });
+    const flex = messages[1] as { altText: string };
+    assert.equal(flex.altText, "【ご予約の案内】松浦大樹様　ご予約フォームをお送りいただきありがとうございます！Abody新宿店です☺️");
   });
 });

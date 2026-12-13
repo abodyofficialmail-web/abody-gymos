@@ -74,14 +74,25 @@ function slotBubble(storeName: string, card: TrialOfferCard): object {
   };
 }
 
+/** トーク一覧と通知に出る短い文。未指定なら本文の先頭を使う。 */
+export function trialOfferAltText(text: string, altText?: string): string {
+  const chosen = (altText?.trim() || text.replace(/\n+/g, " ").trim()).slice(0, 400);
+  return chosen;
+}
+
 /** 本文のあとに、横スライドの予約カードを1通で返す。 */
-export function buildTrialOfferMessages(input: { text: string; storeName: string; cards: TrialOfferCard[] }): object[] {
+export function buildTrialOfferMessages(input: {
+  text: string;
+  storeName: string;
+  cards: TrialOfferCard[];
+  altText?: string;
+}): object[] {
   const storeName = input.storeName.trim() || "店舗";
   return [
     { type: "text", text: input.text },
     {
       type: "flex",
-      altText: `${storeName}の体験予約です。カードを横にスライドして、日時を選んでください。`,
+      altText: trialOfferAltText(input.text, input.altText),
       contents: {
         type: "carousel",
         contents: input.cards.map((card) => slotBubble(storeName, card)),

@@ -29,6 +29,7 @@ const bodySchema = z.object({
   channel: z.enum(["trial_ebisu", "trial_ueno", "trial_sakuragicho", "trial_shinjuku", "trial_fukuoka"]),
   display_name: z.string().trim().min(1).max(40),
   text: z.string().trim().min(1).max(4800),
+  alt_text: z.string().trim().min(1).max(400).optional(),
   dry_run: z.boolean().optional().default(false),
   cards: z
     .array(
@@ -134,6 +135,7 @@ export async function POST(req: Request) {
 
     const messages = buildTrialOfferMessages({
       text: parsed.data.text,
+      altText: parsed.data.alt_text,
       storeName: `${channel.storeName}店`,
       cards: parsed.data.cards.map((card) => ({
         dateLabel: card.date_label,
