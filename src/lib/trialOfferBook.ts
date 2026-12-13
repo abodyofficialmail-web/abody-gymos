@@ -1,0 +1,154 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { trainerIdsForStoreSlot } from "./onShiftTrainers";
+import { trialLineSourceTag, type TrialLineChannelKey } from "./lineTrialChannel";
+import { insertReservationChangeLog } from "./reservationChangeLog";
+import { trialGuestName, trialKindLabel } from "./trialBookingInbox";
+import {
+  noteField,
+  trialConfirmCustomerLine,
+  trialConfirmTrainerGroupLine,
+} from "./trialBookingConfirm";
+
+type OfferRow = {
+  id: string;
+  guest_name: string | null;
+  notes: string | null;
+  status: string;
+  blocks_capacity: boolean | null;
+  start_at: string;
+  end_at: string;
+  trainer_id: string | null;
+};
+
+export async function confirmTrialOfferSlot(params: {
+  supabase: SupabaseClient;
+  channelKey: TrialLineChannelKey;
+  storeName: string;
+  lineUserId: string;
+  displayName: string;
+  startAt: string;
+  endAt: string;
+}): Promise<{ ok: true; customerText: string; groupText: string } | { ok: false; text: string }> {
+  const source = trialLineSourceTag(params.channelKey);
+  const storeResult = await params.supabase.from("stores").select("id, name").eq("name", params.storeName).maybeSingle();
+  if (storeResult.error || !storeResult.data) return { ok: false, text: "店舗を確認できませんでした。もう一度押してください。" };
+  const storeId = String(storeResult.data.id);
+
+  const owned = await params.supabase
+    .from("reservations")
+    .select("id, guest_name, notes, status, blocks_capacity, start_at, end_at, trainer_id")
+    .ilike("notes", `%line=${params.lineUserId}|%`)
+    .neq("status", "cancelled")
+    .limit(30);
+  if (owned.error) return { ok: false, text: "予約を確認できませんでした。もう一度押してください。" };
+  const mine = ((owned.data ?? []) as OfferRow[]).filter((row) => String(row.notes ?? "").includes(`created_from=${source}`));
+  const held = mine.find((row) => row.blocks_capacity === true);
+  if (held) {
+    return {
+      ok: true,
+      customerText: `すでにこの内容で確定しています。\n\n${customerText(held, params.storeName, params.displayName)}`,
+      groupText: "",
+    };
+  }
+
+  const overlap = await params.supabase
+    .from("reservations")
+    .select("id, status, blocks_capacity, trainer_id")
+    .eq("store_id", storeId)
+    .lt("start_at", params.endAt)
+    .gt("end_at", params.startAt)
+    .neq("status", "cancelled");
+  if (overlap.error) return { ok: false, text: "空きを確認できませんでした。もう一度押してください。" };
+  const blocked = (overlap.data ?? []).some((row) => row.blocks_capacity !== false);
+  if (blocked) return { ok: false, text: "この時間はすでに予約が入っています。別のカードを選んでください。" };
+
+  const trainerIds = await trainerIdsForStoreSlot(params.supabase, storeId, params.startAt, params.endAt);
+  const trainerId = trainerIds[0] ?? "";
+  if (!trainerId) return { ok: false, text: "この時間は担当がいないため、確定できません。別のカードを選んでください。" };
+
+  const sample = mine[0];
+  const notes = String(sample?.notes ?? "");
+  const name = trialGuestName(sample?.guest_name ?? null);
+  const guestName = name !== "名前なし" ? name : params.displayName.trim() || "お客";
+  const phone = noteField(notes, "phone");
+  const email = noteField(notes, "email");
+  const kindKey = noteField(notes, "kind");
+  const kind = trialKindLabel(kindKey);
+  const trainerName = await trainerLabel(params.supabase, trainerId);
+
+  const inserted = await params.supabase
+    .from("reservations")
+    .insert({
+      store_id: storeId,
+      member_id: null,
+      trainer_id: trainerId,
+      guest_name: guestName.slice(0, 80),
+      blocks_capacity: true,
+      start_at: params.startAt,
+      end_at: params.endAt,
+      session_type: "store",
+      status: "confirmed",
+      notes: `created_from=${source}|line=${params.lineUserId}|rank=1|kind=${kindKey}|phone=${phone}|email=${email}|offer=card`,
+    })
+    .select("id")
+    .single();
+  if (inserted.error || !inserted.data) return { ok: false, text: "予約を保存できませんでした。もう一度押してください。" };
+  const reservationId = String(inserted.data.id);
+
+  try {
+    await insertReservationChangeLog(params.supabase, {
+      reservation_id: reservationId,
+      member_id: null,
+      action: "create",
+      source: "member_page",
+      actor_type: "member",
+      actor_label: `体験確定 ${guestName}`,
+      after_status: "confirmed",
+      after_start_at: params.startAt,
+      after_end_at: params.endAt,
+      after_store_id: storeId,
+    });
+  } catch (error) {
+    console.error("trial offer log", error instanceof Error ? error.message : error);
+  }
+
+  const releaseIds = mine.filter((row) => row.blocks_capacity !== true).map((row) => row.id);
+  if (releaseIds.length > 0) {
+    await params.supabase.from("reservations").update({ status: "cancelled" }).in("id", releaseIds);
+  }
+
+  const customerText = trialConfirmCustomerLine({
+    name: guestName,
+    storeName: params.storeName,
+    startAt: params.startAt,
+    endAt: params.endAt,
+  });
+  const groupText = trialConfirmTrainerGroupLine({
+    storeName: params.storeName,
+    name: guestName,
+    phone,
+    email,
+    kind,
+    startAt: params.startAt,
+    endAt: params.endAt,
+    trainerName,
+  });
+  return { ok: true, customerText, groupText };
+}
+
+function customerText(row: OfferRow, storeName: string, displayName: string): string {
+  const name = trialGuestName(row.guest_name);
+  return trialConfirmCustomerLine({
+    name: name !== "名前なし" ? name : displayName || "お客",
+    storeName,
+    startAt: row.start_at,
+    endAt: row.end_at,
+  });
+}
+
+async function trainerLabel(supabase: SupabaseClient, trainerId: string | null): Promise<string> {
+  if (!trainerId) return "担当";
+  const trainer = await supabase.from("trainers").select("display_name").eq("id", trainerId).maybeSingle();
+  return String(trainer.data?.display_name ?? "").trim() || "担当";
+}
+

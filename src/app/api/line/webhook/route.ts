@@ -25,6 +25,9 @@ import {
   type TrialSurveyState,
 } from "@/lib/trialLineSurvey";
 import { linkTrialBookingToLine, trialJoinCodeFromText } from "@/lib/trialBookingJoin";
+import { confirmTrialOfferSlot } from "@/lib/trialOfferBook";
+import { buildTrialOfferConfirmMessage, parseTrialOfferSlot } from "@/lib/trialOfferLine";
+import { pushKarteReportToTrainerGroup } from "@/lib/dailyKarteGroupSend";
 import {
   opsKindLabel,
   parseTrainerOpsCommand,
@@ -459,6 +462,40 @@ export async function POST(request: Request) {
         const postback = event.postback?.data ?? "";
         const text = event.message?.type === "text" ? event.message.text ?? "" : "";
         const surveyCtx = trialSurveyContext(userId, trialChannel);
+        const offered = parseTrialOfferSlot(postback);
+        if (offered?.kind === "ask") {
+          await replyLineMessages(detected.token, replyToken, [
+            buildTrialOfferConfirmMessage({
+              storeName: `${trialChannel.storeName}店`,
+              startAt: offered.startAt,
+              endAt: offered.endAt,
+            }) as LineOutbound,
+          ]);
+          continue;
+        }
+        if (offered?.kind === "confirm") {
+          const displayName = await lineDisplayName(detected.token, userId);
+          const booked = await confirmTrialOfferSlot({
+            supabase,
+            channelKey: trialChannel.key,
+            storeName: trialChannel.storeName,
+            lineUserId: userId,
+            displayName,
+            startAt: offered.startAt,
+            endAt: offered.endAt,
+          });
+          await replyLineMessages(detected.token, replyToken, [
+            { type: "text", text: booked.ok ? booked.customerText : booked.text },
+          ]);
+          if (booked.ok && booked.groupText) {
+            try {
+              await pushKarteReportToTrainerGroup(booked.groupText);
+            } catch (error) {
+              console.error("trial offer group", error instanceof Error ? error.message : error);
+            }
+          }
+          continue;
+        }
         const joinCode = trialJoinCodeFromText(text);
         if (joinCode) {
           const linked = await linkTrialBookingToLine(supabase, {

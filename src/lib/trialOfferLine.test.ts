@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildTrialOfferMessages, matchTrialOfferRecipient } from "./trialOfferLine.ts";
+import {
+  buildTrialOfferConfirmMessage,
+  buildTrialOfferMessages,
+  matchTrialOfferRecipient,
+  parseTrialOfferSlot,
+} from "./trialOfferLine.ts";
 
 describe("trial offer line", () => {
   it("matches the display name after ignoring spaces", () => {
@@ -27,8 +32,18 @@ describe("trial offer line", () => {
       text: "ご予約フォームをお送りいただき、ありがとうございます。",
       storeName: "新宿店",
       cards: [
-        { dateLabel: "12月20日（日）", timeLabel: "9:00〜10:00", replyText: "12月20日（日）9:00〜10:00で予約します" },
-        { dateLabel: "12月28日（月）", timeLabel: "12:00〜13:00", replyText: "12月28日（月）12:00〜13:00で予約します" },
+        {
+          dateLabel: "12月20日（日）",
+          timeLabel: "9:00〜10:00",
+          startAt: "2026-12-20T00:00:00.000Z",
+          endAt: "2026-12-20T01:00:00.000Z",
+        },
+        {
+          dateLabel: "12月28日（月）",
+          timeLabel: "12:00〜13:00",
+          startAt: "2026-12-28T03:00:00.000Z",
+          endAt: "2026-12-28T04:00:00.000Z",
+        },
       ],
     });
     assert.equal(messages.length, 2);
@@ -39,7 +54,9 @@ describe("trial offer line", () => {
     assert.equal(flex.contents.contents.length, 2);
     const encoded = JSON.stringify(flex);
     assert.match(encoded, /この枠で予約する/);
-    assert.match(encoded, /12月28日（月）12:00〜13:00で予約します/);
+    assert.match(encoded, /task\|2026-12-28T03:00:00.000Z\|2026-12-28T04:00:00.000Z/);
+    assert.doesNotMatch(encoded, /displayText/);
+    assert.doesNotMatch(encoded, /予約します/);
     assert.match(encoded, /ご予約フォームをお送りいただき、ありがとうございます。/);
     assert.doesNotMatch(encoded, /カードを横にスライド/);
   });
@@ -49,9 +66,29 @@ describe("trial offer line", () => {
       text: "本文",
       storeName: "新宿店",
       altText: "【ご予約の案内】松浦大樹様　ご予約フォームをお送りいただきありがとうございます！Abody新宿店です☺️",
-      cards: [{ dateLabel: "12月20日（日）", timeLabel: "9:00〜10:00", replyText: "12月20日（日）9:00〜10:00で予約します" }],
+      cards: [
+        {
+          dateLabel: "12月20日（日）",
+          timeLabel: "9:00〜10:00",
+          startAt: "2026-12-20T00:00:00.000Z",
+          endAt: "2026-12-20T01:00:00.000Z",
+        },
+      ],
     });
     const flex = messages[1] as { altText: string };
     assert.equal(flex.altText, "【ご予約の案内】松浦大樹様　ご予約フォームをお送りいただきありがとうございます！Abody新宿店です☺️");
+  });
+
+  it("asks to confirm the slot without posting a chat message", () => {
+    const startAt = "2026-12-28T03:00:00.000Z";
+    const endAt = "2026-12-28T04:00:00.000Z";
+    const message = buildTrialOfferConfirmMessage({ storeName: "新宿店", startAt, endAt });
+    const encoded = JSON.stringify(message);
+    assert.match(encoded, /この日時でご予約を確定しますか？/);
+    assert.match(encoded, /確定する/);
+    assert.doesNotMatch(encoded, /displayText/);
+    const parsed = parseTrialOfferSlot(`tok|${startAt}|${endAt}`);
+    assert.equal(parsed?.kind, "confirm");
+    assert.equal(parseTrialOfferSlot("trial-campaign"), null);
   });
 });

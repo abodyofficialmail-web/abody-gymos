@@ -1,7 +1,17 @@
+import { DateTime } from "luxon";
+
+const TZ = "Asia/Tokyo";
+
 export type TrialOfferCard = {
   dateLabel: string;
   timeLabel: string;
-  replyText: string;
+  startAt: string;
+  endAt: string;
+};
+
+export type TrialOfferSlot = {
+  startAt: string;
+  endAt: string;
 };
 
 export type NamedLineUser = {
@@ -26,6 +36,70 @@ export function matchTrialOfferRecipient(
   if (partial.length === 1) return { ok: true, person: partial[0] };
   if (partial.length > 1) return { ok: false, reason: "ambiguous", names: partial.map((person) => person.displayName) };
   return { ok: false, reason: "not_found", names: [] };
+}
+
+export function trialOfferAskData(startAt: string, endAt: string): string {
+  return `task|${startAt}|${endAt}`;
+}
+
+export function trialOfferConfirmData(startAt: string, endAt: string): string {
+  return `tok|${startAt}|${endAt}`;
+}
+
+export function parseTrialOfferSlot(data: string): ({ kind: "ask" | "confirm" } & TrialOfferSlot) | null {
+  const [kind, startAt = "", endAt = ""] = data.split("|");
+  if (kind !== "task" && kind !== "tok") return null;
+  const start = DateTime.fromISO(startAt, { setZone: true });
+  const end = DateTime.fromISO(endAt, { setZone: true });
+  if (!start.isValid || !end.isValid || end <= start) return null;
+  return {
+    kind: kind === "task" ? "ask" : "confirm",
+    startAt: start.toUTC().toISO() ?? "",
+    endAt: end.toUTC().toISO() ?? "",
+  };
+}
+
+export function trialOfferWhenLabels(startAt: string, endAt: string): { dateLabel: string; timeLabel: string } {
+  const start = DateTime.fromISO(startAt, { setZone: true }).setZone(TZ);
+  const end = DateTime.fromISO(endAt, { setZone: true }).setZone(TZ);
+  return {
+    dateLabel: start.setLocale("ja").toFormat("M月d日（ccc）"),
+    timeLabel: `${start.toFormat("HH:mm")}〜${end.toFormat("HH:mm")}`,
+  };
+}
+
+export function buildTrialOfferConfirmMessage(input: { storeName: string } & TrialOfferSlot): object {
+  const labels = trialOfferWhenLabels(input.startAt, input.endAt);
+  return {
+    type: "flex",
+    altText: `${labels.dateLabel} ${labels.timeLabel} この日時でご予約を確定しますか？`,
+    contents: {
+      type: "bubble",
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        paddingAll: "16px",
+        contents: [
+          { type: "text", text: input.storeName, size: "xs", color: "#64748b" },
+          { type: "text", text: labels.dateLabel, weight: "bold", size: "lg", wrap: true },
+          { type: "text", text: labels.timeLabel, weight: "bold", size: "xl", color: "#065f46" },
+          { type: "text", text: "この日時でご予約を確定しますか？", wrap: true, margin: "lg" },
+          {
+            type: "button",
+            style: "primary",
+            color: "#059669",
+            margin: "lg",
+            action: {
+              type: "postback",
+              label: "確定する",
+              data: trialOfferConfirmData(input.startAt, input.endAt),
+            },
+          },
+        ],
+      },
+    },
+  };
 }
 
 function slotBubble(storeName: string, card: TrialOfferCard): object {
@@ -65,8 +139,7 @@ function slotBubble(storeName: string, card: TrialOfferCard): object {
           action: {
             type: "postback",
             label: "この枠で予約する",
-            data: `offer|${card.replyText}`.slice(0, 300),
-            displayText: card.replyText.slice(0, 300),
+            data: trialOfferAskData(card.startAt, card.endAt),
           },
         },
       ],
