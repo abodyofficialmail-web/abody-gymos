@@ -47,7 +47,7 @@ export async function confirmTrialOfferSlot(params: {
   const mine = ((owned.data ?? []) as OfferRow[]).filter((row) => String(row.notes ?? "").includes(`created_from=${source}`));
   if (params.test) return confirmTestOffer({ ...params, source, storeId, mine });
   const held = mine.find((row) => row.blocks_capacity === true);
-  if (held) {
+  if (held && sameInstant(held.start_at, params.startAt) && sameInstant(held.end_at, params.endAt)) {
     return {
       ok: true,
       customerText: `すでにこの内容で確定しています。\n\n${heldCustomerText(held, params.storeName, params.displayName)}`,
@@ -63,7 +63,10 @@ export async function confirmTrialOfferSlot(params: {
     .gt("end_at", params.startAt)
     .neq("status", "cancelled");
   if (overlap.error) return { ok: false, text: "空きを確認できませんでした。もう一度押してください。" };
-  const blockingCount = (overlap.data ?? []).filter((row) => row.blocks_capacity !== false).length;
+  const ownIds = new Set(mine.map((row) => row.id));
+  const blockingCount = (overlap.data ?? []).filter(
+    (row) => row.blocks_capacity !== false && !ownIds.has(String(row.id))
+  ).length;
   const shift = await trialOfferShiftContext(params.supabase, storeId, params.startAt, params.endAt);
   if (shift.windowTrainerIds.length === 0) {
     return { ok: false, text: "この時間は店舗の営業時間外のため、確定できません。別のカードを選んでください。" };
@@ -125,7 +128,7 @@ export async function confirmTrialOfferSlot(params: {
     console.error("trial offer log", error instanceof Error ? error.message : error);
   }
 
-  const releaseIds = mine.filter((row) => row.blocks_capacity !== true).map((row) => row.id);
+  const releaseIds = mine.map((row) => row.id);
   if (releaseIds.length > 0) {
     await params.supabase.from("reservations").update({ status: "cancelled" }).in("id", releaseIds);
   }
