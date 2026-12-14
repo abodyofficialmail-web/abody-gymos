@@ -18,6 +18,11 @@ function mustAuth(req: Request): boolean {
   return false;
 }
 
+function flexPayload(flex: { altText: string; contents?: unknown } | undefined) {
+  if (!flex || flex.contents == null) return undefined;
+  return { altText: flex.altText, contents: flex.contents };
+}
+
 async function pushLine(params: {
   token: string;
   to: string;
@@ -99,7 +104,12 @@ export async function POST(req: Request) {
           results.push({ trainer_name: name, ok: false, error: "token_missing" });
           continue;
         }
-        const push = await pushLine({ token, to: trainer.line_user_id, text: item.text, flex: item.flex });
+        const push = await pushLine({
+          token,
+          to: trainer.line_user_id,
+          text: item.text,
+          flex: flexPayload(item.flex),
+        });
         results.push({
           trainer_name: name,
           ok: push.ok,
@@ -134,7 +144,12 @@ export async function POST(req: Request) {
         results.push({ member_code: code, name: member.name, ok: false, error: "token_missing", channelKey: line.channelKey });
         continue;
       }
-      const push = await pushLine({ token: line.token, to: member.line_user_id, text: item.text, flex: item.flex });
+      const push = await pushLine({
+        token: line.token,
+        to: member.line_user_id,
+        text: item.text,
+        flex: flexPayload(item.flex),
+      });
       results.push({
         member_code: code,
         name: member.name,
