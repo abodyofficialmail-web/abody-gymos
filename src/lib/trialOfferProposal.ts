@@ -1,5 +1,5 @@
 import { DateTime } from "luxon";
-import { effectiveBookingCapacity } from "./bookingStoreCapacity";
+import { trialBoothCapacity } from "./bookingStoreCapacity";
 
 const TZ = "Asia/Tokyo";
 const SLOT_MINUTES = 60;
@@ -72,7 +72,7 @@ function coveringCount(shifts: ProposalShift[], date: string, startMin: number, 
 
 function slotOpen(storeName: string, trainerCount: number, startAt: string, endAt: string, busy: ProposalBusy[]): boolean {
   if (trainerCount <= 0) return false;
-  const capacity = effectiveBookingCapacity({ storeName, trainerCount });
+  const capacity = trialBoothCapacity({ storeName, trainerCount });
   const used = busy.filter((item) => overlaps(startAt, endAt, item)).length;
   return used < capacity;
 }

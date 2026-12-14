@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { effectiveBookingCapacity } from "./bookingStoreCapacity";
+import { trialBoothCapacity } from "./bookingStoreCapacity";
 import { trialOfferShiftContext } from "./onShiftTrainers";
 import { trialLineSourceTag, type TrialLineChannelKey } from "./lineTrialChannel";
 import { insertReservationChangeLog } from "./reservationChangeLog";
@@ -71,7 +71,7 @@ export async function confirmTrialOfferSlot(params: {
   if (shift.windowTrainerIds.length === 0) {
     return { ok: false, text: "この時間は店舗の営業時間外のため、確定できません。別のカードを選んでください。" };
   }
-  const capacity = effectiveBookingCapacity({
+  const capacity = trialBoothCapacity({
     storeName: params.storeName,
     trainerCount: shift.windowTrainerIds.length,
   });

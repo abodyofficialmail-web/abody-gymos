@@ -426,12 +426,16 @@ export async function GET(request: Request) {
       blocks_capacity?: boolean | null;
     }>;
     const busyByTrainer = new Map<string, { start: number; end: number }[]>();
+    const unassignedReservations: { start: number; end: number }[] = [];
     for (const r of resList) {
       if (r.blocks_capacity === false) continue;
       const tId = r.trainer_id;
-      if (!tId) continue;
       const s = DateTime.fromISO(r.start_at).toMillis();
       const e = DateTime.fromISO(r.end_at).toMillis();
+      if (!tId) {
+        unassignedReservations.push({ start: s, end: e });
+        continue;
+      }
       const arr = busyByTrainer.get(tId) ?? [];
       arr.push({ start: s, end: e });
       busyByTrainer.set(tId, arr);
@@ -516,21 +520,15 @@ export async function GET(request: Request) {
       console.log("生成スロット", { shiftStart, shiftEnd, generatedSlots });
     }
 
-    const blockingReservations = resList
-      .filter((r) => r.blocks_capacity !== false)
-      .map((r) => ({
-        start: DateTime.fromISO(r.start_at).toMillis(),
-        end: DateTime.fromISO(r.end_at).toMillis(),
-      }));
-    const usedBySlotKey = new Map<string, number>();
+    const unassignedCountBySlotKey = new Map<string, number>();
     for (const [key, se] of startEndBySlotKey) {
       const slotStartMs = DateTime.fromISO(se.start_at).toMillis();
       const slotEndMs = DateTime.fromISO(se.end_at).toMillis();
       let c = 0;
-      for (const r of blockingReservations) {
+      for (const r of unassignedReservations) {
         if (overlapsMs(r.start, r.end, slotStartMs, slotEndMs)) c += 1;
       }
-      usedBySlotKey.set(key, c);
+      unassignedCountBySlotKey.set(key, c);
     }
 
     const results: AvailableSlotDto[] = [];
@@ -540,7 +538,7 @@ export async function GET(request: Request) {
         storeName: storeRow.name,
         trainerCount: trainersSet.size,
       });
-      const used = usedBySlotKey.get(key) ?? 0;
+      const used = unassignedCountBySlotKey.get(key) ?? 0;
       if (capacity <= used) continue;
       const se = startEndBySlotKey.get(key);
       if (!se) continue;

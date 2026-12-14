@@ -1,9 +1,11 @@
 import { DateTime } from "luxon";
 
-/** ブースが1つの店舗。誰か入っていれば、その時間は取れない。 */
-const SINGLE_BOOTH_STORE_NAMES = new Set(["新宿", "恵比寿"]);
-/** ブースが2つの店舗。1人入っていても、もう1枠は取れる。 */
-const TWO_BOOTH_STORE_NAMES = new Set(["上野", "桜木町"]);
+/** 会員の通常予約。シフトが複数でも同時1枠。 */
+const SINGLE_SLOT_STORE_NAMES = new Set(["新宿"]);
+/** 体験の新規枠だけ。誰か入っていれば、その時間は取れない。 */
+const TRIAL_SINGLE_BOOTH_STORE_NAMES = new Set(["新宿", "恵比寿"]);
+/** 体験の新規枠だけ。1人入っていても、もう1枠は取れる。 */
+const TRIAL_TWO_BOOTH_STORE_NAMES = new Set(["上野", "桜木町"]);
 const TZ = "Asia/Tokyo";
 
 export function storeNameKey(storeName?: string | null): string {
@@ -13,8 +15,8 @@ export function storeNameKey(storeName?: string | null): string {
 }
 
 /**
- * 店舗ごとの同時予約可能数を返す。
- * 新宿・恵比寿は1。上野・桜木町は2。それ以外はシフト人数。
+ * 会員の通常予約の同時枠。
+ * 出勤人数どおり。新宿だけは何人いても1枠。上野・桜木町の2ブースは体験の新規枠だけ。
  */
 export function effectiveBookingCapacity(params: {
   storeName?: string | null;
@@ -23,8 +25,22 @@ export function effectiveBookingCapacity(params: {
   const { storeName, trainerCount } = params;
   if (trainerCount <= 0) return 0;
   const name = storeNameKey(storeName);
-  if (SINGLE_BOOTH_STORE_NAMES.has(name)) return 1;
-  if (TWO_BOOTH_STORE_NAMES.has(name)) return 2;
+  if (SINGLE_SLOT_STORE_NAMES.has(name)) return 1;
+  return trainerCount;
+}
+
+/**
+ * 体験の新規枠だけ。新宿・恵比寿は1、上野・桜木町は2。会員の通常予約には使わない。
+ */
+export function trialBoothCapacity(params: {
+  storeName?: string | null;
+  trainerCount: number;
+}): number {
+  const { storeName, trainerCount } = params;
+  if (trainerCount <= 0) return 0;
+  const name = storeNameKey(storeName);
+  if (TRIAL_SINGLE_BOOTH_STORE_NAMES.has(name)) return 1;
+  if (TRIAL_TWO_BOOTH_STORE_NAMES.has(name)) return 2;
   return trainerCount;
 }
 
