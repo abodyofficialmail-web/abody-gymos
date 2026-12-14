@@ -1,0 +1,279 @@
+import { DateTime } from "luxon";
+import { customerIdOf, stripeAccountKeys, stripeGet, stripePost } from "@/lib/stripeTrainerPass";
+import {
+  classifyLatestPaidInvoice,
+  customerNameQueries,
+  nameMatchesMember,
+  pickOpenSubscription,
+  subscriptionAmountYen,
+  tokyoStartUnix,
+  type PaidInvoice,
+} from "@/lib/membershipBillingAdjust";
+
+const TZ = "Asia/Tokyo";
+
+type Customer = { id?: string; name?: string | null; email?: string | null };
+type Subscription = {
+  id?: string;
+  status?: string;
+  customer?: string | { id?: string };
+  pause_collection?: unknown;
+  items?: { data?: Array<{ price?: { unit_amount?: number | null } | null }> };
+};
+
+export type BillingAdjustResult = {
+  ok: true;
+  dryRun: boolean;
+  memberCode: string;
+  memberName: string;
+  account: "main" | "fukuoka";
+  customerId: string;
+  subscriptionId: string;
+  subscriptionStatus: string;
+  amountYen: number | null;
+  latestInvoice: {
+    id: string;
+    status: string;
+    amountYen: number;
+    created: string;
+    refunded: boolean;
+  } | null;
+  refund: { id: string; amountYen: number } | null;
+  nextChargeOn: string | null;
+  billing: "unchanged" | "trial_until" | "paused_until";
+};
+
+function tokyoLabel(unix: number): string {
+  return DateTime.fromSeconds(unix, { zone: "utc" }).setZone(TZ).toFormat("yyyy-LL-dd HH:mm");
+}
+
+function mapInvoice(raw: Record<string, unknown>): PaidInvoice {
+  const charge = raw.charge && typeof raw.charge === "object" ? (raw.charge as Record<string, unknown>) : null;
+  const amountPaid = Number(raw.amount_paid ?? 0);
+  const amountRefunded = Number(charge?.amount_refunded ?? 0);
+  const paymentIntent = raw.payment_intent;
+  return {
+    id: String(raw.id ?? ""),
+    status: String(raw.status ?? ""),
+    amountPaid,
+    created: Number(raw.created ?? 0),
+    paymentIntentId:
+      typeof paymentIntent === "string" ? paymentIntent : String((paymentIntent as { id?: string } | null)?.id ?? ""),
+    chargeId: typeof raw.charge === "string" ? raw.charge : String(charge?.id ?? ""),
+    amountRefunded,
+    fullyRefunded: Boolean(charge?.refunded) || (amountPaid > 0 && amountRefunded >= amountPaid),
+  };
+}
+
+function accountOf(key: string): "main" | "fukuoka" {
+  const fukuoka = process.env.STRIPE_FUKUOKA_SECRET_KEY?.trim() ?? "";
+  return fukuoka && key === fukuoka ? "fukuoka" : "main";
+}
+
+async function searchCustomers(key: string, query: string): Promise<Customer[]> {
+  const params = new URLSearchParams({ query, limit: "10" });
+  const body = await stripeGet(`/customers/search?${params.toString()}`, key);
+  return (body?.data ?? []) as Customer[];
+}
+
+async function customersFromRecentCharges(key: string, memberName: string, sinceUnix: number): Promise<Customer[]> {
+  const found: Customer[] = [];
+  let startingAfter = "";
+  for (let page = 0; page < 4; page += 1) {
+    const params = new URLSearchParams();
+    params.set("limit", "100");
+    params.set("created[gte]", String(sinceUnix));
+    params.append("expand[]", "data.customer");
+    if (startingAfter) params.set("starting_after", startingAfter);
+    const body = await stripeGet(`/charges?${params.toString()}`, key);
+    const rows = (body?.data ?? []) as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const customer = row.customer;
+      if (!customer || typeof customer !== "object") continue;
+      if (!nameMatchesMember(String((customer as Customer).name ?? ""), memberName)) continue;
+      found.push(customer as Customer);
+    }
+    if (!body?.has_more || rows.length === 0) break;
+    startingAfter = String(rows[rows.length - 1]?.id ?? "");
+    if (!startingAfter) break;
+  }
+  return found;
+}
+
+async function openSubscriptionForCustomer(key: string, customerId: string): Promise<Subscription | null> {
+  const params = new URLSearchParams({ customer: customerId, status: "all", limit: "20" });
+  const body = await stripeGet(`/subscriptions?${params.toString()}`, key);
+  return pickOpenSubscription((body?.data ?? []) as Subscription[]);
+}
+
+async function findSubscription(input: {
+  memberName: string;
+  memberCode: string;
+  email: string | null;
+  nowUnix: number;
+}): Promise<{ key: string; customer: Customer; subscription: Subscription }> {
+  const keys = stripeAccountKeys();
+  if (keys.length === 0) throw new Error("STRIPE_SECRET_KEY が未設定です");
+  const matches: Array<{ key: string; customer: Customer; subscription: Subscription }> = [];
+  const sinceUnix = input.nowUnix - 45 * 24 * 60 * 60;
+
+  for (const key of keys) {
+    const customers = new Map<string, Customer>();
+    const queries = customerNameQueries(input.memberName);
+    const email = String(input.email ?? "").trim();
+    if (email.includes("@")) queries.push(`email:"${email}"`);
+    for (const query of queries) {
+      try {
+        for (const customer of await searchCustomers(key, query)) {
+          const id = String(customer.id ?? "");
+          if (!id || !nameMatchesMember(String(customer.name ?? ""), input.memberName)) continue;
+          customers.set(id, customer);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        if (!/search/i.test(message)) throw error;
+      }
+    }
+    if (customers.size === 0) {
+      try {
+        for (const customer of await customersFromRecentCharges(key, input.memberName, sinceUnix)) {
+          const id = String(customer.id ?? "");
+          if (id) customers.set(id, customer);
+        }
+      } catch {
+        // 名前検索が空でも、ここで落ちたら次のアカウントを見る
+      }
+    }
+    for (const customer of customers.values()) {
+      const subscription = await openSubscriptionForCustomer(key, String(customer.id));
+      if (subscription?.id) matches.push({ key, customer, subscription });
+    }
+  }
+
+  if (matches.length === 1) return matches[0]!;
+  if (matches.length === 0) {
+    throw new Error(`${input.memberName}（${input.memberCode}）の定期課金がStripeに見つかりません`);
+  }
+  throw new Error(`${input.memberName}の定期課金が複数あります。ここでは止められません`);
+}
+
+async function listInvoices(key: string, subscriptionId: string): Promise<PaidInvoice[]> {
+  const params = new URLSearchParams({ subscription: subscriptionId, limit: "12" });
+  params.append("expand[]", "data.charge");
+  const body = await stripeGet(`/invoices?${params.toString()}`, key);
+  return ((body?.data ?? []) as Array<Record<string, unknown>>).map(mapInvoice);
+}
+
+async function voidOpenInvoices(key: string, subscriptionId: string): Promise<void> {
+  const params = new URLSearchParams({ subscription: subscriptionId, status: "open", limit: "10" });
+  const body = await stripeGet(`/invoices?${params.toString()}`, key);
+  for (const row of (body?.data ?? []) as Array<{ id?: string }>) {
+    const id = String(row.id ?? "");
+    if (!id) continue;
+    await stripePost(`/invoices/${encodeURIComponent(id)}/void`, {}, key);
+  }
+}
+
+export async function adjustMembershipBilling(input: {
+  memberName: string;
+  memberCode: string;
+  email?: string | null;
+  refundLatest: boolean;
+  nextChargeOn: string | null;
+  dryRun: boolean;
+  now?: DateTime;
+}): Promise<BillingAdjustResult> {
+  const now = (input.now ?? DateTime.now()).setZone(TZ);
+  const nowUnix = Math.floor(now.toUTC().toSeconds());
+  const nextUnix = input.nextChargeOn ? tokyoStartUnix(input.nextChargeOn, now) : null;
+  const found = await findSubscription({
+    memberName: input.memberName,
+    memberCode: input.memberCode,
+    email: input.email ?? null,
+    nowUnix,
+  });
+  const subscriptionId = String(found.subscription.id ?? "");
+  const invoices = await listInvoices(found.key, subscriptionId);
+  const classification = classifyLatestPaidInvoice(invoices, nowUnix);
+  const latest = classification.kind === "none" ? null : classification.invoice;
+  const latestView = latest
+    ? {
+        id: latest.id,
+        status: latest.status,
+        amountYen: latest.amountPaid,
+        created: tokyoLabel(latest.created),
+        refunded: classification.kind === "already_refunded",
+      }
+    : null;
+
+  if (input.refundLatest && classification.kind === "outside_window" && !input.dryRun) {
+    throw new Error(
+      `直近の決済は${tokyoLabel(classification.invoice.created)}で、21日より前です。ここでは返金しません`
+    );
+  }
+  if (input.refundLatest && classification.kind === "none" && !input.dryRun) {
+    throw new Error("返金できる決済が見つかりません");
+  }
+
+  let refund: BillingAdjustResult["refund"] = null;
+  let billing: BillingAdjustResult["billing"] = "unchanged";
+
+  if (!input.dryRun) {
+    if (input.refundLatest && classification.kind === "refundable") {
+      const invoice = classification.invoice;
+      const body: Record<string, string> = { reason: "requested_by_customer" };
+      if (invoice.paymentIntentId) body.payment_intent = invoice.paymentIntentId;
+      else if (invoice.chargeId) body.charge = invoice.chargeId;
+      else throw new Error("返金する決済番号がありません");
+      try {
+        const created = await stripePost("/refunds", body, found.key);
+        refund = { id: String(created?.id ?? ""), amountYen: Number(created?.amount ?? invoice.amountPaid) };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        if (!/already been refunded|already refunded/i.test(message)) throw error;
+        refund = { id: "", amountYen: invoice.amountPaid };
+      }
+    }
+    if (nextUnix != null) {
+      await voidOpenInvoices(found.key, subscriptionId);
+      try {
+        const update: Record<string, string> = {
+          trial_end: String(nextUnix),
+          proration_behavior: "none",
+          cancel_at_period_end: "false",
+        };
+        if (found.subscription.pause_collection) update.pause_collection = "";
+        await stripePost(`/subscriptions/${encodeURIComponent(subscriptionId)}`, update, found.key);
+        billing = "trial_until";
+      } catch {
+        await stripePost(
+          `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+          {
+            "pause_collection[behavior]": "void",
+            "pause_collection[resumes_at]": String(nextUnix),
+            proration_behavior: "none",
+            cancel_at_period_end: "false",
+          },
+          found.key
+        );
+        billing = "paused_until";
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    dryRun: input.dryRun,
+    memberCode: input.memberCode,
+    memberName: input.memberName,
+    account: accountOf(found.key),
+    customerId: customerIdOf(found.customer.id ?? found.subscription.customer),
+    subscriptionId,
+    subscriptionStatus: String(found.subscription.status ?? ""),
+    amountYen: subscriptionAmountYen(found.subscription),
+    latestInvoice: latestView,
+    refund,
+    nextChargeOn: input.nextChargeOn,
+    billing: input.dryRun ? "unchanged" : billing,
+  };
+}
