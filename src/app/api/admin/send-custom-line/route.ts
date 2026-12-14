@@ -18,14 +18,23 @@ function mustAuth(req: Request): boolean {
   return false;
 }
 
-async function pushLine(params: { token: string; to: string; text: string }) {
+async function pushLine(params: {
+  token: string;
+  to: string;
+  text: string;
+  flex?: { altText: string; contents: unknown };
+}) {
+  const messages: object[] = [{ type: "text", text: params.text }];
+  if (params.flex) {
+    messages.push({ type: "flex", altText: params.flex.altText, contents: params.flex.contents });
+  }
   const res = await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${params.token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ to: params.to, messages: [{ type: "text", text: params.text }] }),
+    body: JSON.stringify({ to: params.to, messages }),
   });
   const body = await res.text().catch(() => "");
   return { ok: res.ok, status: res.status, body };
@@ -40,6 +49,12 @@ const bodySchema = z.object({
           member_code: z.string().min(1).optional(),
           trainer_name: z.string().min(1).optional(),
           text: z.string().min(1),
+          flex: z
+            .object({
+              altText: z.string().min(1),
+              contents: z.unknown(),
+            })
+            .optional(),
         })
         .refine((x) => Boolean(x.member_code || x.trainer_name), {
           message: "member_code または trainer_name が必要です",
@@ -84,7 +99,7 @@ export async function POST(req: Request) {
           results.push({ trainer_name: name, ok: false, error: "token_missing" });
           continue;
         }
-        const push = await pushLine({ token, to: trainer.line_user_id, text: item.text });
+        const push = await pushLine({ token, to: trainer.line_user_id, text: item.text, flex: item.flex });
         results.push({
           trainer_name: name,
           ok: push.ok,
@@ -119,7 +134,7 @@ export async function POST(req: Request) {
         results.push({ member_code: code, name: member.name, ok: false, error: "token_missing", channelKey: line.channelKey });
         continue;
       }
-      const push = await pushLine({ token: line.token, to: member.line_user_id, text: item.text });
+      const push = await pushLine({ token: line.token, to: member.line_user_id, text: item.text, flex: item.flex });
       results.push({
         member_code: code,
         name: member.name,
