@@ -29,7 +29,11 @@ export function trainerVisibilityCheckoutUrl(): string | null {
 const stripeKeyContext = new AsyncLocalStorage<string>();
 
 export function stripeAccountKeys(): string[] {
-  const keys = [process.env.STRIPE_SECRET_KEY, process.env.STRIPE_FUKUOKA_SECRET_KEY]
+  const keys = [
+    process.env.STRIPE_SECRET_KEY,
+    process.env.STRIPE_FUKUOKA_SECRET_KEY,
+    process.env.STRIPE_MEMBERSHIP_SECRET_KEY,
+  ]
     .map((value) => value?.trim() ?? "")
     .filter(Boolean);
   return [...new Set(keys)];
