@@ -45,13 +45,19 @@ function stripeSecret(explicit?: string): string {
   return key;
 }
 
-export async function stripePost(path: string, body: Record<string, string>, key?: string): Promise<any> {
+export async function stripePost(
+  path: string,
+  body: Record<string, string>,
+  key?: string,
+  stripeAccount?: string
+): Promise<any> {
   const secret = stripeSecret(key);
   const res = await fetch(`https://api.stripe.com/v1${path}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${secret}`,
       "Content-Type": "application/x-www-form-urlencoded",
+      ...(stripeAccount ? { "Stripe-Account": stripeAccount } : {}),
     },
     body: new URLSearchParams(body).toString(),
   });
@@ -123,10 +129,13 @@ export function subscriptionMatchesProduct(sub: StripeSubscription | null | unde
   return items.some((it) => it?.price?.id === priceId);
 }
 
-export async function stripeGet(path: string, key?: string): Promise<any> {
+export async function stripeGet(path: string, key?: string, stripeAccount?: string): Promise<any> {
   const secret = stripeSecret(key);
   const res = await fetch(`https://api.stripe.com/v1${path}`, {
-    headers: { Authorization: `Bearer ${secret}` },
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      ...(stripeAccount ? { "Stripe-Account": stripeAccount } : {}),
+    },
   });
   const jsonBody = await res.json().catch(() => ({}));
   if (!res.ok) {

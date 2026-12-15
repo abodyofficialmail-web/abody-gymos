@@ -122,6 +122,7 @@ if (nameQuery) {
         subscriptionStatus: body.subscriptionStatus,
         nextChargeOn: body.nextChargeOn,
         billing: body.billing,
+        connectedAccounts: body.connectedAccounts ?? [],
         nearby: body.nearby ?? [],
       },
       null,
