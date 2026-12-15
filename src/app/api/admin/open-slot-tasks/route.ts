@@ -15,6 +15,7 @@ import {
 } from "@/lib/openSlotTasks";
 import { pushOpsLineImages, pushOpsLineNotice } from "@/lib/paymentLinkNotify";
 import { validateOpenSlotSupplies } from "@/lib/openSlotSupplies";
+import { isShinjukuStoreName, validateShinjukuCleaningSubmission } from "@/lib/shinjukuOpenSlotCleaning";
 import {
   isUenoStoreName,
   validateUenoCleaningSubmission,
@@ -32,7 +33,7 @@ export const maxDuration = 60;
 const taskKeySchema = z.enum(["cleaning", "sns", "machine", "invite", "extend", "supplies", "other"]);
 
 const cleaningSchema = z.object({
-  area_key: z.enum(["booth", "pilates", "rest", "kitchen"]),
+  area_key: z.string().min(1).max(40),
   checks: z.array(z.object({ place_key: z.string().min(1).max(40), step_key: z.string().min(1).max(40), done: z.boolean() })).max(40),
   photos: z
     .array(
@@ -246,6 +247,7 @@ export async function POST(request: Request) {
     }
 
     const uenoCleaning = body.task_key === "cleaning" && isUenoStoreName(storeName);
+    const shinjukuCleaning = body.task_key === "cleaning" && isShinjukuStoreName(storeName);
     let detail = [execution, note].map((part) => part.trim()).filter(Boolean).join("\n") || null;
     let photoCount = 0;
     let photoUrls: string[] = [];
@@ -269,9 +271,10 @@ export async function POST(request: Request) {
       photoUrls = uploaded.urls;
       photoCount = uploaded.urls.length;
     }
-    if (uenoCleaning) {
+    if (uenoCleaning || shinjukuCleaning) {
       if (!body.cleaning) return jsonResponse({ error: "掃除の場所を選んでください" }, 400);
-      const cleaning = validateUenoCleaningSubmission({
+      const validateCleaning = shinjukuCleaning ? validateShinjukuCleaningSubmission : validateUenoCleaningSubmission;
+      const cleaning = validateCleaning({
         areaKey: body.cleaning.area_key,
         slotStart: slot.start_at,
         checks: body.cleaning.checks.map((check) => ({ placeKey: check.place_key, stepKey: check.step_key, done: check.done })),

@@ -2,15 +2,18 @@ export const UENO_CLEANING_VIDEO_URL = "https://youtu.be/fQjBcif6B0A";
 
 export type UenoCleaningStep = { key: string; label: string; detail: string };
 
+export type CleaningManualImage = { src: string; alt: string };
+
 export type UenoCleaningPlace = {
   key: string;
   label: string;
   manual: string[];
+  images?: CleaningManualImage[];
   steps: UenoCleaningStep[];
 };
 
 export type UenoCleaningArea = {
-  key: "booth" | "pilates" | "rest" | "kitchen";
+  key: string;
   label: string;
   videoUrl: string | null;
   places: UenoCleaningPlace[];
@@ -151,8 +154,12 @@ export function isUenoStoreName(name: string): boolean {
   return String(name ?? "").replace(/店$/u, "").trim() === "上野";
 }
 
+export function cleaningAreaByKey(areas: UenoCleaningArea[], key: string): UenoCleaningArea | null {
+  return areas.find((area) => area.key === key) ?? null;
+}
+
 export function uenoCleaningAreaByKey(key: string): UenoCleaningArea | null {
-  return UENO_CLEANING_AREAS.find((area) => area.key === key) ?? null;
+  return cleaningAreaByKey(UENO_CLEANING_AREAS, key);
 }
 
 function hashString(value: string): number {
@@ -184,8 +191,8 @@ function placesShareSteps(area: UenoCleaningArea): boolean {
 
 export type UenoCleaningPhotoSlot = { placeKey: string; stepKey: string; label: string };
 
-export function uenoCleaningPhotoSlots(areaKey: string, slotStart: string): UenoCleaningPhotoSlot[] {
-  const area = uenoCleaningAreaByKey(areaKey);
+export function cleaningPhotoSlots(areas: UenoCleaningArea[], areaKey: string, slotStart: string): UenoCleaningPhotoSlot[] {
+  const area = cleaningAreaByKey(areas, areaKey);
   if (!area) return [];
   const shared = placesShareSteps(area);
   const stepCount = area.places[0]?.steps.length ?? 0;
@@ -201,24 +208,35 @@ export function uenoCleaningPhotoSlots(areaKey: string, slotStart: string): Ueno
   return area.places.map((place) => ({ placeKey: place.key, stepKey: UENO_CLEANING_PLACE_PHOTO_KEY, label: place.label }));
 }
 
-export function uenoCleaningPhotoStepLabels(areaKey: string, slotStart: string): string[] {
-  const area = uenoCleaningAreaByKey(areaKey);
+export function uenoCleaningPhotoSlots(areaKey: string, slotStart: string): UenoCleaningPhotoSlot[] {
+  return cleaningPhotoSlots(UENO_CLEANING_AREAS, areaKey, slotStart);
+}
+
+export function cleaningPhotoStepLabels(areas: UenoCleaningArea[], areaKey: string, slotStart: string): string[] {
+  const area = cleaningAreaByKey(areas, areaKey);
   if (!area || !placesShareSteps(area) || (area.places[0]?.steps.length ?? 0) <= 3) return [];
-  const slots = uenoCleaningPhotoSlots(areaKey, slotStart).filter((slot) => slot.placeKey === area.places[0]?.key);
+  const slots = cleaningPhotoSlots(areas, areaKey, slotStart).filter((slot) => slot.placeKey === area.places[0]?.key);
   return slots.map((slot) => slot.label);
+}
+
+export function uenoCleaningPhotoStepLabels(areaKey: string, slotStart: string): string[] {
+  return cleaningPhotoStepLabels(UENO_CLEANING_AREAS, areaKey, slotStart);
 }
 
 export type UenoCleaningCheckInput = { placeKey: string; stepKey: string; done: boolean };
 export type UenoCleaningPhotoInput = { placeKey: string; stepKey: string };
 
-export function validateUenoCleaningSubmission(input: {
-  areaKey: string;
-  slotStart: string;
-  checks: UenoCleaningCheckInput[];
-  photos: UenoCleaningPhotoInput[];
-  note?: string | null;
-}): { ok: true; taskLabel: string; detail: string; slots: UenoCleaningPhotoSlot[] } | { ok: false; error: string } {
-  const area = uenoCleaningAreaByKey(input.areaKey);
+export function validateCleaningSubmission(
+  areas: UenoCleaningArea[],
+  input: {
+    areaKey: string;
+    slotStart: string;
+    checks: UenoCleaningCheckInput[];
+    photos: UenoCleaningPhotoInput[];
+    note?: string | null;
+  }
+): { ok: true; taskLabel: string; detail: string; slots: UenoCleaningPhotoSlot[] } | { ok: false; error: string } {
+  const area = cleaningAreaByKey(areas, input.areaKey);
   if (!area) return { ok: false, error: "掃除の場所を選んでください" };
 
   const done = new Set(input.checks.filter((check) => check.done).map((check) => `${check.placeKey}:${check.stepKey}`));
@@ -230,7 +248,7 @@ export function validateUenoCleaningSubmission(input: {
     }
   }
 
-  const slots = uenoCleaningPhotoSlots(area.key, input.slotStart);
+  const slots = cleaningPhotoSlots(areas, area.key, input.slotStart);
   const attached = new Set(input.photos.map((photo) => `${photo.placeKey}:${photo.stepKey}`));
   for (const slot of slots) {
     if (!attached.has(`${slot.placeKey}:${slot.stepKey}`)) {
@@ -240,7 +258,7 @@ export function validateUenoCleaningSubmission(input: {
     }
   }
 
-  const photoLabels = uenoCleaningPhotoStepLabels(area.key, input.slotStart);
+  const photoLabels = cleaningPhotoStepLabels(areas, area.key, input.slotStart);
   const lines = [`場所: ${area.label}`];
   if (photoLabels.length > 0) lines.push(`今回の写真: ${photoLabels.join("、")}`);
   for (const place of area.places) {
@@ -252,4 +270,14 @@ export function validateUenoCleaningSubmission(input: {
   const note = String(input.note ?? "").trim();
   if (note) lines.push("", note);
   return { ok: true, taskLabel: `掃除（${area.label}）`, detail: lines.join("\n"), slots };
+}
+
+export function validateUenoCleaningSubmission(input: {
+  areaKey: string;
+  slotStart: string;
+  checks: UenoCleaningCheckInput[];
+  photos: UenoCleaningPhotoInput[];
+  note?: string | null;
+}): { ok: true; taskLabel: string; detail: string; slots: UenoCleaningPhotoSlot[] } | { ok: false; error: string } {
+  return validateCleaningSubmission(UENO_CLEANING_AREAS, input);
 }

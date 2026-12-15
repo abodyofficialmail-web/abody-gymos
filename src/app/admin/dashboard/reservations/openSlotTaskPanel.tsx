@@ -3,6 +3,7 @@
 import { DateTime } from "luxon";
 import { useEffect, useMemo, useState } from "react";
 import { OPEN_SLOT_TASKS, extendedReservationRange, type OpenSlotTaskKey } from "@/lib/openSlotTasks";
+import { isShinjukuStoreName, SHINJUKU_CLEANING_AREAS } from "@/lib/shinjukuOpenSlotCleaning";
 import { isUenoStoreName } from "@/lib/uenoOpenSlotCleaning";
 import { SuppliesTaskForm, type SuppliesSubmit } from "./suppliesTaskForm";
 import { UenoCleaningTaskForm, type UenoCleaningSubmit } from "./uenoCleaningTaskForm";
@@ -104,7 +105,8 @@ export function OpenSlotTaskPanel(props: {
   const [done, setDone] = useState<string | null>(null);
 
   const task = OPEN_SLOT_TASKS.find((item) => item.key === taskKey) ?? null;
-  const uenoCleaning = isUenoStoreName(props.storeName) && taskKey === "cleaning";
+  const guidedCleaning = (isUenoStoreName(props.storeName) || isShinjukuStoreName(props.storeName)) && taskKey === "cleaning";
+  const cleaningAreas = isShinjukuStoreName(props.storeName) ? SHINJUKU_CLEANING_AREAS : undefined;
   const extendOptions = useMemo(() => {
     const slotStart = DateTime.fromISO(props.slot.start_at).toMillis();
     const slotEnd = DateTime.fromISO(props.slot.end_at).toMillis();
@@ -540,8 +542,9 @@ export function OpenSlotTaskPanel(props: {
               </div>
             ) : null}
 
-            {uenoCleaning ? (
+            {guidedCleaning ? (
               <UenoCleaningTaskForm
+                areas={cleaningAreas}
                 slotStart={props.slot.start_at}
                 trainers={props.trainers}
                 defaultTrainerId={trainerId}

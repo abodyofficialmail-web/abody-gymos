@@ -3,17 +3,16 @@
 import { useMemo, useState } from "react";
 import {
   UENO_CLEANING_AREAS,
-  uenoCleaningAreaByKey,
-  uenoCleaningPhotoSlots,
-  uenoCleaningPhotoStepLabels,
-  validateUenoCleaningSubmission,
+  cleaningPhotoSlots,
+  cleaningPhotoStepLabels,
+  validateCleaningSubmission,
   type UenoCleaningArea,
 } from "@/lib/uenoOpenSlotCleaning";
 
 type TrainerOption = { id: string; display_name: string };
 
 export type UenoCleaningSubmit = {
-  areaKey: UenoCleaningArea["key"];
+  areaKey: string;
   checks: { place_key: string; step_key: string; done: boolean }[];
   photos: { place_key: string; step_key: string; data_base64: string }[];
   note?: string;
@@ -56,13 +55,15 @@ function compressToJpeg(file: File): Promise<string> {
 }
 
 export function UenoCleaningTaskForm(props: {
+  areas?: UenoCleaningArea[];
   slotStart: string;
   trainers: TrainerOption[];
   defaultTrainerId: string;
   busy: boolean;
   onSubmit: (input: UenoCleaningSubmit) => Promise<void>;
 }) {
-  const [areaKey, setAreaKey] = useState<UenoCleaningArea["key"] | "">("");
+  const areas = props.areas ?? UENO_CLEANING_AREAS;
+  const [areaKey, setAreaKey] = useState("");
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
@@ -71,9 +72,12 @@ export function UenoCleaningTaskForm(props: {
   const [needPassword, setNeedPassword] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const area = areaKey ? uenoCleaningAreaByKey(areaKey) : null;
-  const photoSlots = useMemo(() => (area ? uenoCleaningPhotoSlots(area.key, props.slotStart) : []), [area, props.slotStart]);
-  const photoLabels = area ? uenoCleaningPhotoStepLabels(area.key, props.slotStart) : [];
+  const area = areaKey ? (areas.find((item) => item.key === areaKey) ?? null) : null;
+  const photoSlots = useMemo(
+    () => (area ? cleaningPhotoSlots(areas, area.key, props.slotStart) : []),
+    [area, areas, props.slotStart]
+  );
+  const photoLabels = area ? cleaningPhotoStepLabels(areas, area.key, props.slotStart) : [];
   const photoSlotKeys = new Set(photoSlots.map((slot) => photoKey(slot.placeKey, slot.stepKey)));
 
   const choosePhoto = async (placeKey: string, stepKey: string, file: File | undefined) => {
@@ -109,7 +113,7 @@ export function UenoCleaningTaskForm(props: {
         return data ? { place_key: slot.placeKey, step_key: slot.stepKey, data_base64: data } : null;
       })
       .filter((row): row is { place_key: string; step_key: string; data_base64: string } => Boolean(row));
-    const ready = validateUenoCleaningSubmission({
+    const ready = validateCleaningSubmission(areas, {
       areaKey: area.key,
       slotStart: props.slotStart,
       checks: checkRows.map((row) => ({ placeKey: row.place_key, stepKey: row.step_key, done: row.done })),
@@ -146,7 +150,7 @@ export function UenoCleaningTaskForm(props: {
       <div>
         <div className="text-xs font-semibold text-slate-700">どこを掃除しますか</div>
         <div className="mt-2 grid gap-2">
-          {UENO_CLEANING_AREAS.map((item) => (
+          {areas.map((item) => (
             <button
               key={item.key}
               type="button"
@@ -213,6 +217,18 @@ export function UenoCleaningTaskForm(props: {
             </ol>
           )}
           {photoLabels.length > 0 ? <p className="mt-2 text-sm font-semibold text-slate-900">今回の写真: {photoLabels.join("、")}</p> : null}
+          {area.places.some((place) => (place.images?.length ?? 0) > 0) ? (
+            <div className="mt-3 space-y-3">
+              {area.places.flatMap((place) =>
+                (place.images ?? []).map((image) => (
+                  <figure key={image.src}>
+                    <img src={image.src} alt={image.alt} className="w-full rounded-lg border border-slate-200" />
+                    <figcaption className="mt-1 text-xs text-slate-600">{image.alt}</figcaption>
+                  </figure>
+                ))
+              )}
+            </div>
+          ) : null}
         </div>
       </div>
 
