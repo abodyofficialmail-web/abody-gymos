@@ -1,7 +1,11 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { jsonResponse } from "@/app/api/booking-v2/_cors";
-import { adjustMembershipBilling, searchBillingNames } from "@/lib/membershipBillingAdjustRun";
+import {
+  adjustMembershipBilling,
+  scheduleHataNoriyukiAfterHiatus,
+  searchBillingNames,
+} from "@/lib/membershipBillingAdjustRun";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 60;
@@ -38,6 +42,13 @@ export async function POST(request: Request) {
     if (!authorized(request)) return jsonResponse({ error: "認証に失敗しました" }, 401);
     const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
     if (!parsed.success) return jsonResponse({ error: "会員番号と請求日を確認してください" }, 400);
+    if (parsed.data.name_query && parsed.data.next_charge_on) {
+      const scheduled = await scheduleHataNoriyukiAfterHiatus({
+        nextChargeOn: parsed.data.next_charge_on,
+        dryRun: parsed.data.dry_run === true,
+      });
+      return jsonResponse(scheduled);
+    }
     if (parsed.data.name_query) {
       const found = await searchBillingNames(parsed.data.name_query);
       return jsonResponse({ ok: true, query: parsed.data.name_query, ...found });

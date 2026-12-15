@@ -76,7 +76,11 @@ const response = await fetch(`${origin}/api/admin/membership-billing`, {
   },
   body: JSON.stringify(
     nameQuery
-      ? { name_query: nameQuery }
+      ? {
+          name_query: nameQuery,
+          next_charge_on: nextChargeOn || null,
+          dry_run: dryRun,
+        }
       : {
           member_code: member,
           refund_latest: refundLatest,
@@ -90,7 +94,7 @@ if (!response.ok) {
   console.error(body.error || `HTTP ${response.status}`);
   process.exit(1);
 }
-if (nameQuery) {
+if (nameQuery && !nextChargeOn) {
   console.log(
     JSON.stringify(
       {
@@ -98,6 +102,27 @@ if (nameQuery) {
         scannedCharges: body.scannedCharges ?? null,
         chargesWithName: body.chargesWithName ?? null,
         matches: body.matches ?? [],
+      },
+      null,
+      2
+    )
+  );
+  process.exit(0);
+}
+if (nameQuery) {
+  console.log(
+    JSON.stringify(
+      {
+        dryRun: body.dryRun,
+        found: body.found,
+        accountId: body.accountId,
+        name: body.name,
+        email: body.email,
+        invoiceStatus: body.invoiceStatus,
+        subscriptionStatus: body.subscriptionStatus,
+        nextChargeOn: body.nextChargeOn,
+        billing: body.billing,
+        nearby: body.nearby ?? [],
       },
       null,
       2

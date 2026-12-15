@@ -406,6 +406,180 @@ export async function searchBillingNames(needle: string): Promise<{
   return { scannedCharges, chargesWithName, matches };
 }
 
+function looksLikeHataNoriyuki(name: string, email: string): boolean {
+  const compact = `${name} ${email}`.toLowerCase().replace(/[\s　]/g, "");
+  if (compact.includes("nori0525")) return true;
+  return /hata|畠|ハタ/.test(compact) && /noriyuki|憲之|ノリユキ/.test(compact);
+}
+
+function maskEmail(email: string): string {
+  const at = email.indexOf("@");
+  if (at < 1) return "";
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  const shown = local.length <= 8 ? local : `${local.slice(0, 8)}…`;
+  return `${shown}@${domain}`;
+}
+
+type ResumeTarget = {
+  key: string;
+  customerId: string;
+  subscriptionId: string;
+  name: string;
+  email: string;
+  invoiceStatus: string;
+};
+
+async function findHataNoriyukiSubscription(key: string): Promise<{ target: ResumeTarget | null; nearby: string[] }> {
+  const nearby: string[] = [];
+  const since = Math.floor(DateTime.fromISO("2026-12-13T00:00:00", { zone: TZ }).toUTC().toSeconds());
+  let target: ResumeTarget | null = null;
+
+  for (const status of ["open", "uncollectible", "paid"]) {
+    const params = new URLSearchParams({ status, limit: "100" });
+    const body = await stripeGet(`/invoices?${params.toString()}`, key);
+    for (const row of (body?.data ?? []) as Array<Record<string, unknown>>) {
+      const created = Number(row.created ?? 0);
+      if (created < since) continue;
+      const amount = Number(row.amount_due ?? row.total ?? row.amount_paid ?? 0);
+      let name = String(row.customer_name ?? "");
+      let email = String(row.customer_email ?? "");
+      const customerId = customerIdFrom(row.customer);
+      if ((!name || !email) && customerId) {
+        try {
+          const customer = (await stripeGet(`/customers/${encodeURIComponent(customerId)}`, key)) as Customer;
+          name = name || String(customer.name ?? "");
+          email = email || String(customer.email ?? "");
+        } catch {
+          // 顧客名が取れなくても、請求の名前で判断する
+        }
+      }
+      if (amount === 30800 || amount === 61600) {
+        nearby.push(
+          `${tokyoLabel(created)} ${amount}円 ${name || "名前なし"} ${maskEmail(email)} ${String(row.status ?? status)}`
+        );
+      }
+      const subscriptionId = customerIdFrom(row.subscription);
+      if (!target && subscriptionId && looksLikeHataNoriyuki(name, email)) {
+        target = {
+          key,
+          customerId,
+          subscriptionId,
+          name: name || email,
+          email,
+          invoiceStatus: String(row.status ?? status),
+        };
+      }
+    }
+  }
+  return { target, nearby: nearby.slice(0, 30) };
+}
+
+export async function scheduleHataNoriyukiAfterHiatus(input: {
+  nextChargeOn: string;
+  dryRun: boolean;
+}): Promise<{
+  ok: true;
+  dryRun: boolean;
+  found: boolean;
+  accountId: string | null;
+  name: string | null;
+  email: string | null;
+  invoiceStatus: string | null;
+  subscriptionStatus: string | null;
+  nextChargeOn: string;
+  billing: "unchanged" | "trial_until" | "paused_until";
+  nearby: string[];
+}> {
+  const keys = stripeAccountKeys();
+  if (keys.length === 0) throw new Error("STRIPE_SECRET_KEY が未設定です");
+  const nextUnix = tokyoStartUnix(input.nextChargeOn);
+  let accountId: string | null = null;
+  let found: ResumeTarget | null = null;
+  const nearby: string[] = [];
+  for (const key of keys) {
+    if (!accountId) {
+      try {
+        const account = await stripeGet("/account", key);
+        accountId = String(account?.id ?? "") || null;
+      } catch {
+        accountId = null;
+      }
+    }
+    const result = await findHataNoriyukiSubscription(key);
+    nearby.push(...result.nearby);
+    if (!found && result.target) found = result.target;
+  }
+  if (!found) {
+    return {
+      ok: true,
+      dryRun: input.dryRun,
+      found: false,
+      accountId,
+      name: null,
+      email: null,
+      invoiceStatus: null,
+      subscriptionStatus: null,
+      nextChargeOn: input.nextChargeOn,
+      billing: "unchanged",
+      nearby,
+    };
+  }
+
+  let billing: "unchanged" | "trial_until" | "paused_until" = "unchanged";
+  let subscriptionStatus = "";
+  if (!input.dryRun) {
+    await voidOpenInvoices(found.key, found.subscriptionId);
+    const subscription = (await stripeGet(
+      `/subscriptions/${encodeURIComponent(found.subscriptionId)}`,
+      found.key
+    )) as Subscription;
+    subscriptionStatus = String(subscription.status ?? "");
+    try {
+      const update: Record<string, string> = {
+        trial_end: String(nextUnix),
+        proration_behavior: "none",
+        cancel_at_period_end: "false",
+      };
+      if (subscription.pause_collection) update.pause_collection = "";
+      await stripePost(`/subscriptions/${encodeURIComponent(found.subscriptionId)}`, update, found.key);
+      billing = "trial_until";
+    } catch {
+      await stripePost(
+        `/subscriptions/${encodeURIComponent(found.subscriptionId)}`,
+        {
+          "pause_collection[behavior]": "void",
+          "pause_collection[resumes_at]": String(nextUnix),
+          proration_behavior: "none",
+          cancel_at_period_end: "false",
+        },
+        found.key
+      );
+      billing = "paused_until";
+    }
+  } else {
+    const subscription = (await stripeGet(
+      `/subscriptions/${encodeURIComponent(found.subscriptionId)}`,
+      found.key
+    )) as Subscription;
+    subscriptionStatus = String(subscription.status ?? "");
+  }
+
+  return {
+    ok: true,
+    dryRun: input.dryRun,
+    found: true,
+    accountId,
+    name: found.name,
+    email: maskEmail(found.email),
+    invoiceStatus: found.invoiceStatus,
+    subscriptionStatus,
+    nextChargeOn: input.nextChargeOn,
+    billing,
+    nearby,
+  };
+}
+
 export async function adjustMembershipBilling(input: {
   memberName: string;
   memberCode: string;
