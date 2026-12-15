@@ -90,7 +90,6 @@ async function customersFromRecentCharges(key: string, memberName: string, since
     const params = new URLSearchParams();
     params.set("limit", "100");
     params.set("created[gte]", String(sinceUnix));
-    params.append("expand[]", "data.customer");
     if (startingAfter) params.set("starting_after", startingAfter);
     const body = await stripeGet(`/charges?${params.toString()}`, key);
     const rows = (body?.data ?? []) as Array<Record<string, unknown>>;
@@ -304,7 +303,30 @@ export async function searchBillingNames(needle: string): Promise<{
       }
     }
 
-    const since = Math.floor(Date.now() / 1000) - 120 * 24 * 60 * 60;
+    const since = Math.floor(Date.now() / 1000) - 21 * 24 * 60 * 60;
+    let chargeAfter = "";
+    for (let page = 0; page < 8; page += 1) {
+      const params = new URLSearchParams();
+      params.set("limit", "100");
+      params.set("created[gte]", String(since));
+      if (chargeAfter) params.set("starting_after", chargeAfter);
+      const body = await stripeGet(`/charges?${params.toString()}`, key);
+      const rows = (body?.data ?? []) as Array<Record<string, unknown>>;
+      for (const row of rows) {
+        const billing = row.billing_details as { name?: string; email?: string } | null;
+        const name = String(billing?.name ?? "");
+        const email = String(billing?.email ?? row.receipt_email ?? "");
+        if (!`${name} ${email}`.toLowerCase().includes(lowered)) continue;
+        const id = customerIdFrom(row.customer);
+        if (id && !customers.has(id)) {
+          customers.set(id, { id, name: `${name || email} ${String(row.status ?? "")}`.trim() });
+        }
+      }
+      if (!body?.has_more || rows.length === 0) break;
+      chargeAfter = String(rows[rows.length - 1]?.id ?? "");
+      if (!chargeAfter) break;
+    }
+
     let startingAfter = "";
     for (let page = 0; page < 5; page += 1) {
       const params = new URLSearchParams();
