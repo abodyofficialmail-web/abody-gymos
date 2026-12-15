@@ -91,7 +91,18 @@ if (!response.ok) {
   process.exit(1);
 }
 if (nameQuery) {
-  console.log(JSON.stringify({ query: body.query, matches: body.matches ?? [] }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        query: body.query,
+        scannedCharges: body.scannedCharges ?? null,
+        chargesWithName: body.chargesWithName ?? null,
+        matches: body.matches ?? [],
+      },
+      null,
+      2
+    )
+  );
   process.exit(0);
 }
 const invoice = body.latestInvoice;

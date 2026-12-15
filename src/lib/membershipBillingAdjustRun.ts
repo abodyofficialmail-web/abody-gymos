@@ -262,6 +262,8 @@ async function voidOpenInvoices(key: string, subscriptionId: string): Promise<vo
 }
 
 export async function searchBillingNames(needle: string): Promise<{
+  scannedCharges: number;
+  chargesWithName: number;
   matches: Array<{
     name: string;
     account: "main" | "fukuoka";
@@ -278,6 +280,8 @@ export async function searchBillingNames(needle: string): Promise<{
   const keys = stripeAccountKeys();
   if (keys.length === 0) throw new Error("STRIPE_SECRET_KEY が未設定です");
   const lowered = term.toLowerCase();
+  let scannedCharges = 0;
+  let chargesWithName = 0;
   const matches: Array<{
     name: string;
     account: "main" | "fukuoka";
@@ -312,9 +316,11 @@ export async function searchBillingNames(needle: string): Promise<{
       if (chargeAfter) params.set("starting_after", chargeAfter);
       const body = await stripeGet(`/charges?${params.toString()}`, key);
       const rows = (body?.data ?? []) as Array<Record<string, unknown>>;
+      scannedCharges += rows.length;
       for (const row of rows) {
         const billing = row.billing_details as { name?: string; email?: string } | null;
         const name = String(billing?.name ?? "");
+        if (name) chargesWithName += 1;
         const email = String(billing?.email ?? row.receipt_email ?? "");
         if (!`${name} ${email}`.toLowerCase().includes(lowered)) continue;
         const id = customerIdFrom(row.customer);
@@ -325,6 +331,31 @@ export async function searchBillingNames(needle: string): Promise<{
       if (!body?.has_more || rows.length === 0) break;
       chargeAfter = String(rows[rows.length - 1]?.id ?? "");
       if (!chargeAfter) break;
+    }
+
+    let piAfter = "";
+    for (let page = 0; page < 4; page += 1) {
+      const params = new URLSearchParams();
+      params.set("limit", "100");
+      params.set("created[gte]", String(since));
+      params.append("expand[]", "data.latest_charge");
+      if (piAfter) params.set("starting_after", piAfter);
+      const body = await stripeGet(`/payment_intents?${params.toString()}`, key);
+      const rows = (body?.data ?? []) as Array<Record<string, unknown>>;
+      for (const row of rows) {
+        const charge = row.latest_charge && typeof row.latest_charge === "object" ? (row.latest_charge as Record<string, unknown>) : null;
+        const billing = charge?.billing_details as { name?: string; email?: string } | null;
+        const name = String(billing?.name ?? "");
+        const email = String(billing?.email ?? row.receipt_email ?? "");
+        if (!`${name} ${email}`.toLowerCase().includes(lowered)) continue;
+        const id = customerIdFrom(row.customer);
+        if (id && !customers.has(id)) {
+          customers.set(id, { id, name: `${name || email} ${String(row.status ?? "")}`.trim() });
+        }
+      }
+      if (!body?.has_more || rows.length === 0) break;
+      piAfter = String(rows[rows.length - 1]?.id ?? "");
+      if (!piAfter) break;
     }
 
     let startingAfter = "";
@@ -372,7 +403,7 @@ export async function searchBillingNames(needle: string): Promise<{
     }
   }
 
-  return { matches };
+  return { scannedCharges, chargesWithName, matches };
 }
 
 export async function adjustMembershipBilling(input: {
