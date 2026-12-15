@@ -262,6 +262,97 @@ async function voidOpenInvoices(key: string, subscriptionId: string): Promise<vo
   }
 }
 
+export async function searchBillingNames(needle: string): Promise<{
+  matches: Array<{
+    name: string;
+    account: "main" | "fukuoka";
+    subscriptionStatus: string | null;
+    amountYen: number | null;
+    latestPaidAt: string | null;
+    latestAmountYen: number | null;
+  }>;
+}> {
+  const term = needle.trim();
+  if (!/^[A-Za-z0-9\u3040-\u30ff\u4e00-\u9faf]{2,40}$/.test(term)) {
+    throw new Error("検索語は2文字以上にしてください");
+  }
+  const keys = stripeAccountKeys();
+  if (keys.length === 0) throw new Error("STRIPE_SECRET_KEY が未設定です");
+  const lowered = term.toLowerCase();
+  const matches: Array<{
+    name: string;
+    account: "main" | "fukuoka";
+    subscriptionStatus: string | null;
+    amountYen: number | null;
+    latestPaidAt: string | null;
+    latestAmountYen: number | null;
+  }> = [];
+
+  for (const key of keys) {
+    const customers = new Map<string, Customer>();
+    for (const query of [`name~"${term}"`, `email~"${term}"`]) {
+      try {
+        const params = new URLSearchParams({ query, limit: "20" });
+        const body = await stripeGet(`/customers/search?${params.toString()}`, key);
+        for (const customer of (body?.data ?? []) as Customer[]) {
+          const id = String(customer.id ?? "");
+          if (id) customers.set(id, customer);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        if (!/search/i.test(message)) throw error;
+      }
+    }
+
+    const since = Math.floor(Date.now() / 1000) - 120 * 24 * 60 * 60;
+    let startingAfter = "";
+    for (let page = 0; page < 5; page += 1) {
+      const params = new URLSearchParams();
+      params.set("limit", "100");
+      params.set("created[gte]", String(since));
+      if (startingAfter) params.set("starting_after", startingAfter);
+      const body = await stripeGet(`/invoices?${params.toString()}`, key);
+      const rows = (body?.data ?? []) as Array<Record<string, unknown>>;
+      for (const row of rows) {
+        const name = String(row.customer_name ?? "");
+        const email = String(row.customer_email ?? "");
+        if (!name.toLowerCase().includes(lowered) && !email.toLowerCase().includes(lowered)) continue;
+        const id = customerIdFrom(row.customer);
+        if (id && !customers.has(id)) customers.set(id, { id, name });
+      }
+      if (!body?.has_more || rows.length === 0) break;
+      startingAfter = String(rows[rows.length - 1]?.id ?? "");
+      if (!startingAfter) break;
+    }
+
+    for (const customer of customers.values()) {
+      const id = String(customer.id ?? "");
+      const subscription = id ? await openSubscriptionForCustomer(key, id) : null;
+      let latestPaidAt: string | null = null;
+      let latestAmountYen: number | null = null;
+      if (subscription?.id) {
+        const invoices = await listInvoices(key, String(subscription.id));
+        const paid = invoices.filter((row) => row.status === "paid" && row.amountPaid > 0).sort((a, b) => b.created - a.created);
+        const latest = paid[0];
+        if (latest) {
+          latestPaidAt = tokyoLabel(latest.created);
+          latestAmountYen = latest.amountPaid;
+        }
+      }
+      matches.push({
+        name: String(customer.name ?? "").trim() || "名前なし",
+        account: accountOf(key),
+        subscriptionStatus: subscription?.status ? String(subscription.status) : null,
+        amountYen: subscription ? subscriptionAmountYen(subscription) : null,
+        latestPaidAt,
+        latestAmountYen,
+      });
+    }
+  }
+
+  return { matches };
+}
+
 export async function adjustMembershipBilling(input: {
   memberName: string;
   memberCode: string;

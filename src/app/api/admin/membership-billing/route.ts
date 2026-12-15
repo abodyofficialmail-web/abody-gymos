@@ -1,14 +1,15 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { jsonResponse } from "@/app/api/booking-v2/_cors";
-import { adjustMembershipBilling } from "@/lib/membershipBillingAdjustRun";
+import { adjustMembershipBilling, searchBillingNames } from "@/lib/membershipBillingAdjustRun";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
-  member_code: z.string().trim().min(1),
+  member_code: z.string().trim().min(1).optional(),
+  name_query: z.string().trim().min(2).max(40).optional(),
   refund_latest: z.boolean().optional(),
   next_charge_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   dry_run: z.boolean().optional(),
@@ -37,9 +38,14 @@ export async function POST(request: Request) {
     if (!authorized(request)) return jsonResponse({ error: "認証に失敗しました" }, 401);
     const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
     if (!parsed.success) return jsonResponse({ error: "会員番号と請求日を確認してください" }, 400);
+    if (parsed.data.name_query) {
+      const found = await searchBillingNames(parsed.data.name_query);
+      return jsonResponse({ ok: true, query: parsed.data.name_query, ...found });
+    }
     const refundLatest = parsed.data.refund_latest === true;
     const nextChargeOn = parsed.data.next_charge_on?.trim() || null;
     const dryRun = parsed.data.dry_run === true;
+    if (!parsed.data.member_code) return jsonResponse({ error: "会員番号を指定してください" }, 400);
     if (!dryRun && !refundLatest && !nextChargeOn) {
       return jsonResponse({ error: "返金か、次回の請求日を指定してください" }, 400);
     }
@@ -48,7 +54,7 @@ export async function POST(request: Request) {
     const { data, error } = await supabase
       .from("members")
       .select("member_code, name, email, membership_status, hiatus_start_at, hiatus_end_at")
-      .eq("member_code", parsed.data.member_code)
+      .eq("member_code", parsed.data.member_code ?? "")
       .maybeSingle();
     if (error) return jsonResponse({ error: "会員を読み取れませんでした" }, 500);
     if (!data?.name) return jsonResponse({ error: "会員が見つかりません" }, 404);

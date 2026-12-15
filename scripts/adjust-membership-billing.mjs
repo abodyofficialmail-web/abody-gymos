@@ -48,21 +48,22 @@ function loadEnv() {
 loadEnv();
 
 const member = arg("member");
+const nameQuery = arg("name");
 const nextChargeOn = arg("next-charge-on");
 const dryRun = hasFlag("dry-run");
 const refundLatest = hasFlag("refund-latest");
 const origin = (process.env.MEMBERSHIP_BILLING_ORIGIN || "https://abody-gymos.vercel.app").replace(/\/$/, "");
 const secret = process.env.MEMBERSHIP_BILLING_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "";
 
-if (!member) {
-  console.error("会員番号を指定してください。例: --member=SHI029");
+if (!member && !nameQuery) {
+  console.error("会員番号か検索名を指定してください。例: --member=SHI029 / --name=hata");
   process.exit(1);
 }
 if (!secret) {
   console.error("MEMBERSHIP_BILLING_SECRET がありません。");
   process.exit(1);
 }
-if (!dryRun && !refundLatest && !nextChargeOn) {
+if (!nameQuery && !dryRun && !refundLatest && !nextChargeOn) {
   console.error("確認なら --dry-run、実行なら --refund-latest か --next-charge-on=YYYY-MM-DD を付けてください。");
   process.exit(1);
 }
@@ -73,17 +74,25 @@ const response = await fetch(`${origin}/api/admin/membership-billing`, {
     Authorization: `Bearer ${secret}`,
     "Content-Type": "application/json",
   },
-  body: JSON.stringify({
-    member_code: member,
-    refund_latest: refundLatest,
-    next_charge_on: nextChargeOn || null,
-    dry_run: dryRun,
-  }),
+  body: JSON.stringify(
+    nameQuery
+      ? { name_query: nameQuery }
+      : {
+          member_code: member,
+          refund_latest: refundLatest,
+          next_charge_on: nextChargeOn || null,
+          dry_run: dryRun,
+        }
+  ),
 });
 const body = await response.json().catch(() => ({}));
 if (!response.ok) {
   console.error(body.error || `HTTP ${response.status}`);
   process.exit(1);
+}
+if (nameQuery) {
+  console.log(JSON.stringify({ query: body.query, matches: body.matches ?? [] }, null, 2));
+  process.exit(0);
 }
 const invoice = body.latestInvoice;
 console.log(
