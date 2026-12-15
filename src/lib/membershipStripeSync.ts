@@ -300,7 +300,7 @@ export async function syncMemberMembershipBilling(
   input: { memberId: string; status: MembershipStatus }
 ): Promise<{ ok: boolean; summary: string }> {
   const action = billingActionForStatus(input.status);
-  const blank = { name: "", code: "", storeName: null as string | null };
+  const blank = { name: "", code: "", storeName: null as string | null, emails: [] as string[] };
   const empty: BillingSyncOutcome = {
     action,
     updated: 0,
