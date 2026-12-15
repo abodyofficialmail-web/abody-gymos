@@ -133,6 +133,24 @@ export function subscriptionMatchesProduct(sub: StripeSubscription | null | unde
   return items.some((it) => it?.price?.id === priceId);
 }
 
+export async function stripeDelete(path: string, body: Record<string, string>, key?: string): Promise<any> {
+  const secret = stripeSecret(key);
+  const res = await fetch(`https://api.stripe.com/v1${path}`, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams(body).toString(),
+  });
+  const jsonBody = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = String((jsonBody as any)?.error?.message ?? `Stripe ${res.status}`);
+    throw new Error(msg);
+  }
+  return jsonBody;
+}
+
 export async function stripeGet(path: string, key?: string, stripeAccount?: string): Promise<any> {
   const secret = stripeSecret(key);
   const res = await fetch(`https://api.stripe.com/v1${path}`, {

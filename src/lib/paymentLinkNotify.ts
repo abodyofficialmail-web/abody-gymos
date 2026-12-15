@@ -66,6 +66,34 @@ function groupNotifyTargets(targets: PaymentLinkNotifyTarget[]): Array<{ lineUse
   return Array.from(groups, ([lineUserId, labels]) => ({ lineUserId, labels }));
 }
 
+/** テストアカウント（EBI020）だけに運営LINEを送る */
+export async function pushTestAccountLineNotice(
+  supabase: SupabaseClient<Database>,
+  text: string
+): Promise<{ ok: boolean; sent: string[]; missed: string[] }> {
+  const wanted = ["テストアカウント"];
+  try {
+    const token = dailyReportChannelToken();
+    const { data, error } = await supabase
+      .from("members")
+      .select("line_user_id")
+      .eq("member_code", TEST_ACCOUNT_CODE)
+      .maybeSingle();
+    const lineUserId = String(data?.line_user_id ?? "").trim();
+    if (error || !token || !lineUserId) return { ok: false, sent: [], missed: wanted };
+    const results = await pushLineTextChunks({
+      token,
+      toUserId: lineUserId,
+      chunks: chunkLinePushText(text),
+    });
+    if (results.length > 0 && results.every((result) => result.ok)) return { ok: true, sent: wanted, missed: [] };
+    return { ok: false, sent: [], missed: wanted };
+  } catch (e) {
+    console.error("[testAccountLine]", e instanceof Error ? e.message : e);
+    return { ok: false, sent: [], missed: wanted };
+  }
+}
+
 /** ゆうととテストアカウント（EBI020）へ運営LINEを送る */
 export async function pushOpsLineNotice(
   supabase: SupabaseClient<Database>,

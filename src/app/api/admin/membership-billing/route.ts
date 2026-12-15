@@ -3,6 +3,7 @@ import { z } from "zod";
 import { jsonResponse } from "@/app/api/booking-v2/_cors";
 import {
   adjustMembershipBilling,
+  cancelFutureMembershipBilling,
   scheduleHataNoriyukiAfterHiatus,
   searchBillingNames,
 } from "@/lib/membershipBillingAdjustRun";
@@ -17,6 +18,7 @@ const bodySchema = z.object({
   refund_latest: z.boolean().optional(),
   next_charge_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   dry_run: z.boolean().optional(),
+  cancel_future: z.boolean().optional(),
 });
 
 function tokenMatches(got: string, expected: string | undefined): boolean {
@@ -56,7 +58,36 @@ export async function POST(request: Request) {
     const refundLatest = parsed.data.refund_latest === true;
     const nextChargeOn = parsed.data.next_charge_on?.trim() || null;
     const dryRun = parsed.data.dry_run === true;
+    const cancelFuture = parsed.data.cancel_future === true;
     if (!parsed.data.member_code) return jsonResponse({ error: "会員番号を指定してください" }, 400);
+    if (cancelFuture) {
+      const supabase = createSupabaseServiceClient();
+      const { data, error } = await supabase
+        .from("members")
+        .select("id, member_code, name, email")
+        .eq("member_code", parsed.data.member_code)
+        .maybeSingle();
+      if (error) return jsonResponse({ error: "会員を読み取れませんでした" }, 500);
+      if (!data?.name) return jsonResponse({ error: "会員が見つかりません" }, 404);
+      const emails = new Set<string>();
+      if (data.email) emails.add(String(data.email));
+      const ledger = await (supabase as unknown as { from: (table: string) => any })
+        .from("membership_payment_records")
+        .select("email")
+        .eq("member_id", data.id);
+      if (!ledger.error) {
+        for (const row of (ledger.data ?? []) as Array<{ email?: string | null }>) {
+          if (row.email) emails.add(String(row.email));
+        }
+      }
+      const canceled = await cancelFutureMembershipBilling({
+        memberName: data.name,
+        memberCode: String(data.member_code ?? ""),
+        emails: [...emails],
+        dryRun,
+      });
+      return jsonResponse(canceled);
+    }
     if (!dryRun && !refundLatest && !nextChargeOn) {
       return jsonResponse({ error: "返金か、次回の請求日を指定してください" }, 400);
     }

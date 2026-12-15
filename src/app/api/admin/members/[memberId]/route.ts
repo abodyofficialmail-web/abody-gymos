@@ -10,6 +10,7 @@ import {
 } from "@/lib/memberMembershipStatus";
 import { campaignNeedsReferrer } from "@/lib/memberEnrollment";
 import { notifyWithdrawalToOpsLine } from "@/lib/withdrawalLineNotify";
+import { syncMemberMembershipBilling } from "@/lib/membershipStripeSync";
 
 export async function OPTIONS() {
   return jsonResponse({}, 200);
@@ -385,10 +386,18 @@ export async function PATCH(request: Request, ctx: { params: { memberId: string 
       });
     }
 
+    let membership_billing: { ok: boolean; summary: string } | null = null;
+    if (parsed.data.membership_status) {
+      membership_billing = await syncMemberMembershipBilling(supabase, {
+        memberId: ctx.params.memberId,
+        status: parsed.data.membership_status,
+      });
+    }
+
     revalidatePath("/admin/dashboard/members");
     revalidatePath(`/admin/dashboard/members/${ctx.params.memberId}`);
 
-    return jsonResponse({ member: mapped, withdrawal_line }, 200);
+    return jsonResponse({ member: mapped, withdrawal_line, membership_billing }, 200);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return jsonResponse({ error: "更新中にエラーが発生しました", detail: message }, 500);

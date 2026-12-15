@@ -1,5 +1,5 @@
 import { DateTime } from "luxon";
-import { customerIdOf, stripeAccountKeys, stripeGet, stripePost } from "@/lib/stripeTrainerPass";
+import { customerIdOf, stripeAccountKeys, stripeDelete, stripeGet, stripePost } from "@/lib/stripeTrainerPass";
 import {
   classifyLatestPaidInvoice,
   customerNameQueries,
@@ -806,5 +806,102 @@ export async function adjustMembershipBilling(input: {
     refund,
     nextChargeOn: input.nextChargeOn,
     billing: input.dryRun ? "unchanged" : billing,
+  };
+}
+
+const OPEN_STATUS = new Set(["active", "trialing", "past_due", "unpaid", "paused"]);
+
+export async function cancelFutureMembershipBilling(input: {
+  memberName: string;
+  memberCode: string;
+  emails: string[];
+  dryRun: boolean;
+}): Promise<{
+  ok: true;
+  dryRun: boolean;
+  memberCode: string;
+  customerName: string;
+  amountYen: number | null;
+  statusBefore: string;
+  statusAfter: string;
+  refunded: false;
+}> {
+  const emails = [...new Set(input.emails.map((email) => email.trim().toLowerCase()).filter((email) => email.includes("@")))];
+  if (emails.length === 0) throw new Error(`${input.memberCode}の決済メールがないので、継続課金を特定できません`);
+  const keys = stripeAccountKeys();
+  if (keys.length === 0) throw new Error("STRIPE_SECRET_KEY が未設定です");
+
+  const matches: Array<{ key: string; customerName: string; subscription: Subscription }> = [];
+  for (const key of keys) {
+    const customers = new Map<string, Customer>();
+    for (const email of emails) {
+      const params = new URLSearchParams({ query: `email:"${email}"`, limit: "5" });
+      const body = await stripeGet(`/customers/search?${params.toString()}`, key);
+      for (const customer of (body?.data ?? []) as Customer[]) {
+        const id = String(customer.id ?? "");
+        const customerEmail = String(customer.email ?? "").trim().toLowerCase();
+        if (id && emails.includes(customerEmail)) customers.set(id, customer);
+      }
+    }
+    for (const customer of customers.values()) {
+      const params = new URLSearchParams({ customer: String(customer.id), status: "all", limit: "20" });
+      const body = await stripeGet(`/subscriptions?${params.toString()}`, key);
+      const subs = (body?.data ?? []) as Subscription[];
+      const open = subs.filter((sub) => OPEN_STATUS.has(String(sub.status ?? "")));
+      const priced = open.filter((sub) => MEMBERSHIP_AMOUNTS.has(Number(subscriptionAmountYen(sub))));
+      const chosen = priced.length > 0 ? priced : open.length === 1 ? open : [];
+      for (const subscription of chosen) {
+        if (subscription.id) matches.push({ key, customerName: String(customer.name ?? ""), subscription });
+      }
+    }
+  }
+  if (matches.length === 0) throw new Error(`${input.memberName}（${input.memberCode}）の継続課金が見つかりません`);
+
+  const first = matches[0]!;
+  const statusBefore = String(first.subscription.status ?? "");
+  const amountYen = subscriptionAmountYen(first.subscription);
+  if (input.dryRun) {
+    return {
+      ok: true,
+      dryRun: true,
+      memberCode: input.memberCode,
+      customerName: first.customerName,
+      amountYen,
+      statusBefore,
+      statusAfter: statusBefore,
+      refunded: false,
+    };
+  }
+
+  for (const match of matches) {
+    const subscriptionId = String(match.subscription.id ?? "");
+    const openInvoices = await stripeGet(
+      `/invoices?${new URLSearchParams({ subscription: subscriptionId, status: "open", limit: "10" }).toString()}`,
+      match.key
+    );
+    for (const row of (openInvoices?.data ?? []) as Array<{ id?: string }>) {
+      const id = String(row.id ?? "");
+      if (id) await stripePost(`/invoices/${encodeURIComponent(id)}/void`, {}, match.key);
+    }
+    await stripeDelete(
+      `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { invoice_now: "false", prorate: "false" },
+      match.key
+    );
+  }
+
+  const checked = (await stripeGet(
+    `/subscriptions/${encodeURIComponent(String(first.subscription.id ?? ""))}`,
+    first.key
+  )) as Subscription;
+  return {
+    ok: true,
+    dryRun: false,
+    memberCode: input.memberCode,
+    customerName: first.customerName,
+    amountYen,
+    statusBefore,
+    statusAfter: String(checked.status ?? ""),
+    refunded: false,
   };
 }

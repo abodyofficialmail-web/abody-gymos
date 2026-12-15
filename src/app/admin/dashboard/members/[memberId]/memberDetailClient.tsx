@@ -259,6 +259,11 @@ async function apiPost<T>(path: string, body: unknown): Promise<T> {
   return json as T;
 }
 
+function withBillingNote(base: string, billing?: { summary?: string | null } | null): string {
+  const summary = billing?.summary?.trim();
+  return summary ? `${base}。${summary}` : base;
+}
+
 async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
     method: "PATCH",
@@ -991,6 +996,7 @@ export function MemberDetailClient({
           hiatus_start_at?: string | null;
           hiatus_end_at?: string | null;
         };
+        membership_billing?: { summary?: string | null } | null;
       }>(`/api/admin/members/${encodeURIComponent(memberId)}`, { membership_status: next });
       const saved = resolveMembershipStatus(res.member?.membership_status, res.member?.is_active ?? next === "active");
       setMembershipStatus(saved);
@@ -999,7 +1005,7 @@ export function MemberDetailClient({
       setWithdrawnTrainerName(res.member?.withdrawn_trainer_name ?? "");
       setHiatusStartAt(res.member?.hiatus_start_at ?? todayYmd);
       setHiatusEndAt(res.member?.hiatus_end_at ?? todayYmd);
-      setStatusMsg(`${membershipStatusLabel(saved)}に更新しました`);
+      setStatusMsg(withBillingNote(`${membershipStatusLabel(saved)}に更新しました`, res.membership_billing));
       router.refresh();
     } catch (e: any) {
       setMembershipStatus(prev);
@@ -1039,6 +1045,7 @@ export function MemberDetailClient({
           hiatus_start_at?: string | null;
           hiatus_end_at?: string | null;
         };
+        membership_billing?: { summary?: string | null } | null;
       }>(`/api/admin/members/${encodeURIComponent(memberId)}`, {
         membership_status: "hiatus",
         hiatus_start_at: hiatusStartAt,
@@ -1049,7 +1056,7 @@ export function MemberDetailClient({
       setHiatusStartAt(res.member?.hiatus_start_at ?? hiatusStartAt);
       setHiatusEndAt(res.member?.hiatus_end_at ?? hiatusEndAt);
       setHiatusFormOpen(false);
-      setStatusMsg("休会期間を保存しました");
+      setStatusMsg(withBillingNote("休会期間を保存しました", res.membership_billing));
       router.refresh();
     } catch (e: any) {
       setMembershipStatus(prevStatus);
@@ -1089,6 +1096,7 @@ export function MemberDetailClient({
           withdrawn_trainer_id?: string | null;
           withdrawn_trainer_name?: string | null;
         };
+        membership_billing?: { summary?: string | null } | null;
       }>(`/api/admin/members/${encodeURIComponent(memberId)}`, {
         membership_status: "withdrawn",
         withdrawn_at: withdrawnAt,
@@ -1100,7 +1108,7 @@ export function MemberDetailClient({
       setWithdrawnTrainerId(res.member?.withdrawn_trainer_id ?? withdrawnTrainerId);
       setWithdrawnTrainerName(res.member?.withdrawn_trainer_name ?? "");
       setWithdrawFormOpen(false);
-      setStatusMsg("退会処理を保存しました");
+      setStatusMsg(withBillingNote("退会処理を保存しました", res.membership_billing));
       router.refresh();
     } catch (e: any) {
       setMembershipStatus(prevStatus);
