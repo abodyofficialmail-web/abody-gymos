@@ -35,6 +35,17 @@ export function nameMatchesMember(customerName: string, memberName: string): boo
   return customer === member;
 }
 
+/** 漢字・カナ・ローマ字のゆれを、畠憲之さんに限って拾う。 */
+export function nameLooksLikeMember(customerName: string, memberName: string): boolean {
+  if (nameMatchesMember(customerName, memberName)) return true;
+  const customer = compactName(customerName).toLowerCase();
+  const member = compactName(memberName);
+  if (!customer || member !== "畠憲之") return false;
+  const family = /畠|ハタ|hata/.test(customer);
+  const given = /憲之|ノリユキ|noriyuki/.test(customer);
+  return family && given;
+}
+
 export function customerNameQueries(memberName: string): string[] {
   const compact = compactName(memberName);
   if (!compact) return [];

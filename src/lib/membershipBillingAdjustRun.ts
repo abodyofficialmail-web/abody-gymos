@@ -3,6 +3,7 @@ import { customerIdOf, stripeAccountKeys, stripeGet, stripePost } from "@/lib/st
 import {
   classifyLatestPaidInvoice,
   customerNameQueries,
+  nameLooksLikeMember,
   nameMatchesMember,
   pickOpenSubscription,
   subscriptionAmountYen,
@@ -99,7 +100,12 @@ async function customersFromRecentCharges(key: string, memberName: string, since
       const customerName = customer && typeof customer === "object" ? String((customer as Customer).name ?? "") : "";
       const id = customerIdFrom(customer);
       if (!id) continue;
-      if (!nameMatchesMember(customerName, memberName) && !nameMatchesMember(billingName, memberName)) continue;
+      const hit =
+        nameMatchesMember(customerName, memberName) ||
+        nameMatchesMember(billingName, memberName) ||
+        nameLooksLikeMember(customerName, memberName) ||
+        nameLooksLikeMember(billingName, memberName);
+      if (!hit) continue;
       found.push({ id, name: customerName || billingName });
     }
     if (!body?.has_more || rows.length === 0) break;
@@ -124,7 +130,7 @@ async function customersFromRecentInvoices(key: string, memberName: string, sinc
     for (const row of rows) {
       const name = String(row.customer_name ?? "");
       const id = customerIdFrom(row.customer);
-      if (!id || !nameMatchesMember(name, memberName)) continue;
+      if (!id || (!nameMatchesMember(name, memberName) && !nameLooksLikeMember(name, memberName))) continue;
       found.push({ id, name });
     }
     if (!body?.has_more || rows.length === 0) break;
@@ -176,14 +182,23 @@ async function findSubscription(input: {
 
   for (const key of keys) {
     const customers = new Map<string, Customer>();
-    const queries = customerNameQueries(input.memberName);
+    const queries = [
+      ...customerNameQueries(input.memberName),
+      `name~"Hata"`,
+      `name~"Noriyuki"`,
+      `name~"ハタ"`,
+      `name~"ノリユキ"`,
+    ];
     const email = String(input.email ?? "").trim();
     if (email.includes("@")) queries.push(`email:"${email}"`);
     for (const query of queries) {
       try {
         for (const customer of await searchCustomers(key, query)) {
           const id = String(customer.id ?? "");
-          if (!id || !nameMatchesMember(String(customer.name ?? ""), input.memberName)) continue;
+          const customerName = String(customer.name ?? "");
+          if (!id || (!nameMatchesMember(customerName, input.memberName) && !nameLooksLikeMember(customerName, input.memberName))) {
+            continue;
+          }
           customers.set(id, customer);
         }
       } catch (error) {

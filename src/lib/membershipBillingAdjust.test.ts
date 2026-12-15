@@ -6,6 +6,7 @@ import {
   compactName,
   customerNameQueries,
   invoiceWithinRefundWindow,
+  nameLooksLikeMember,
   nameMatchesMember,
   pickOpenSubscription,
   tokyoStartUnix,
@@ -32,6 +33,8 @@ describe("月会費の請求日と返金対象", () => {
     assert.equal(compactName("畠 憲之"), "畠憲之");
     assert.equal(nameMatchesMember("畠 憲之", "畠憲之"), true);
     assert.equal(nameMatchesMember("川畠絢子", "畠憲之"), false);
+    assert.equal(nameLooksLikeMember("NORIYUKI HATA", "畠憲之"), true);
+    assert.equal(nameLooksLikeMember("川畠絢子", "畠憲之"), false);
   });
 
   it("氏名の検索語を作る", () => {
