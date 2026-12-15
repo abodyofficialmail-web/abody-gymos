@@ -531,6 +531,54 @@ async function findHataNoriyukiSubscription(
   return { target, nearby: nearby.slice(0, 30) };
 }
 
+async function probeMembershipKeys(keys: string[]): Promise<
+  Array<{ accountId: string | null; error: string | null; nori0525: number; noriyukiNames: string[]; dec14Charges: number }>
+> {
+  const since = Math.floor(DateTime.fromISO("2026-12-14T00:00:00", { zone: TZ }).toUTC().toSeconds());
+  const until = Math.floor(DateTime.fromISO("2026-12-15T00:00:00", { zone: TZ }).toUTC().toSeconds());
+  const probes = [];
+  for (const key of keys) {
+    let accountId: string | null = null;
+    let error: string | null = null;
+    try {
+      const account = await stripeGet("/account", key);
+      accountId = String(account?.id ?? "") || null;
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "account failed";
+    }
+    let nori0525 = 0;
+    const noriyukiNames: string[] = [];
+    let dec14Charges = 0;
+    if (!error) {
+      try {
+        const params = new URLSearchParams({ query: 'email~"nori0525"', limit: "5" });
+        const body = await stripeGet(`/customers/search?${params.toString()}`, key);
+        nori0525 = ((body?.data ?? []) as unknown[]).length;
+      } catch (cause) {
+        error = cause instanceof Error ? cause.message : "email search failed";
+      }
+      try {
+        const params = new URLSearchParams({ query: 'name~"NORIYUKI"', limit: "5" });
+        const body = await stripeGet(`/customers/search?${params.toString()}`, key);
+        for (const row of (body?.data ?? []) as Customer[]) noriyukiNames.push(String(row.name ?? ""));
+      } catch (cause) {
+        if (!error) error = cause instanceof Error ? cause.message : "name search failed";
+      }
+      try {
+        const params = new URLSearchParams({ limit: "100" });
+        params.append("created[gte]", String(since));
+        params.append("created[lt]", String(until));
+        const body = await stripeGet(`/charges?${params.toString()}`, key);
+        dec14Charges = ((body?.data ?? []) as unknown[]).length;
+      } catch (cause) {
+        if (!error) error = cause instanceof Error ? cause.message : "charge list failed";
+      }
+    }
+    probes.push({ accountId, error, nori0525, noriyukiNames, dec14Charges });
+  }
+  return probes;
+}
+
 export async function scheduleHataNoriyukiAfterHiatus(input: {
   nextChargeOn: string;
   dryRun: boolean;
@@ -547,9 +595,11 @@ export async function scheduleHataNoriyukiAfterHiatus(input: {
   billing: "unchanged" | "trial_until" | "paused_until";
   nearby: string[];
   connectedAccounts: string[];
+  probes: Array<{ accountId: string | null; error: string | null; nori0525: number; noriyukiNames: string[]; dec14Charges: number }>;
 }> {
   const keys = stripeAccountKeys();
   if (keys.length === 0) throw new Error("STRIPE_SECRET_KEY が未設定です");
+  const probes = await probeMembershipKeys(keys);
   const nextUnix = tokyoStartUnix(input.nextChargeOn);
   let accountId: string | null = null;
   let found: ResumeTarget | null = null;
@@ -586,6 +636,7 @@ export async function scheduleHataNoriyukiAfterHiatus(input: {
       billing: "unchanged",
       nearby,
       connectedAccounts,
+      probes,
     };
   }
 
@@ -650,6 +701,7 @@ export async function scheduleHataNoriyukiAfterHiatus(input: {
     billing,
     nearby,
     connectedAccounts,
+    probes,
   };
 }
 

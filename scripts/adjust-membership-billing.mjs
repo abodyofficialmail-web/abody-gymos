@@ -123,6 +123,7 @@ if (nameQuery) {
         nextChargeOn: body.nextChargeOn,
         billing: body.billing,
         connectedAccounts: body.connectedAccounts ?? [],
+        probes: body.probes ?? [],
         nearby: body.nearby ?? [],
       },
       null,
