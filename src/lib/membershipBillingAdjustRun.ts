@@ -76,6 +76,12 @@ async function searchCustomers(key: string, query: string): Promise<Customer[]> 
   return (body?.data ?? []) as Customer[];
 }
 
+function customerIdFrom(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object" && "id" in value) return String((value as { id?: string }).id ?? "");
+  return "";
+}
+
 async function customersFromRecentCharges(key: string, memberName: string, sinceUnix: number): Promise<Customer[]> {
   const found: Customer[] = [];
   let startingAfter = "";
@@ -89,15 +95,66 @@ async function customersFromRecentCharges(key: string, memberName: string, since
     const rows = (body?.data ?? []) as Array<Record<string, unknown>>;
     for (const row of rows) {
       const customer = row.customer;
-      if (!customer || typeof customer !== "object") continue;
-      if (!nameMatchesMember(String((customer as Customer).name ?? ""), memberName)) continue;
-      found.push(customer as Customer);
+      const billingName = String((row.billing_details as { name?: string } | null)?.name ?? "");
+      const customerName = customer && typeof customer === "object" ? String((customer as Customer).name ?? "") : "";
+      const id = customerIdFrom(customer);
+      if (!id) continue;
+      if (!nameMatchesMember(customerName, memberName) && !nameMatchesMember(billingName, memberName)) continue;
+      found.push({ id, name: customerName || billingName });
     }
     if (!body?.has_more || rows.length === 0) break;
     startingAfter = String(rows[rows.length - 1]?.id ?? "");
     if (!startingAfter) break;
   }
   return found;
+}
+
+const MEMBERSHIP_AMOUNTS = new Set([30800, 58300, 16000, 3300, 15400, 29150]);
+
+async function customersFromRecentInvoices(key: string, memberName: string, sinceUnix: number): Promise<Customer[]> {
+  const found: Customer[] = [];
+  let startingAfter = "";
+  for (let page = 0; page < 4; page += 1) {
+    const params = new URLSearchParams();
+    params.set("limit", "100");
+    params.set("created[gte]", String(sinceUnix));
+    if (startingAfter) params.set("starting_after", startingAfter);
+    const body = await stripeGet(`/invoices?${params.toString()}`, key);
+    const rows = (body?.data ?? []) as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const name = String(row.customer_name ?? "");
+      const id = customerIdFrom(row.customer);
+      if (!id || !nameMatchesMember(name, memberName)) continue;
+      found.push({ id, name });
+    }
+    if (!body?.has_more || rows.length === 0) break;
+    startingAfter = String(rows[rows.length - 1]?.id ?? "");
+    if (!startingAfter) break;
+  }
+  return found;
+}
+
+async function recentMembershipHints(key: string, sinceUnix: number): Promise<string[]> {
+  const lines: string[] = [];
+  let startingAfter = "";
+  for (let page = 0; page < 3; page += 1) {
+    const params = new URLSearchParams();
+    params.set("limit", "100");
+    params.set("created[gte]", String(sinceUnix));
+    if (startingAfter) params.set("starting_after", startingAfter);
+    const body = await stripeGet(`/invoices?${params.toString()}`, key);
+    const rows = (body?.data ?? []) as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const amount = Number(row.amount_paid ?? row.total ?? 0);
+      if (!MEMBERSHIP_AMOUNTS.has(amount)) continue;
+      const name = String(row.customer_name ?? "").trim() || "名前なし";
+      lines.push(`${tokyoLabel(Number(row.created ?? 0))} ${amount}円 ${name} ${String(row.status ?? "")}`);
+    }
+    if (!body?.has_more || rows.length === 0) break;
+    startingAfter = String(rows[rows.length - 1]?.id ?? "");
+    if (!startingAfter) break;
+  }
+  return lines;
 }
 
 async function openSubscriptionForCustomer(key: string, customerId: string): Promise<Subscription | null> {
@@ -136,6 +193,10 @@ async function findSubscription(input: {
     }
     if (customers.size === 0) {
       try {
+        for (const customer of await customersFromRecentInvoices(key, input.memberName, sinceUnix)) {
+          const id = String(customer.id ?? "");
+          if (id) customers.set(id, customer);
+        }
         for (const customer of await customersFromRecentCharges(key, input.memberName, sinceUnix)) {
           const id = String(customer.id ?? "");
           if (id) customers.set(id, customer);
@@ -152,7 +213,19 @@ async function findSubscription(input: {
 
   if (matches.length === 1) return matches[0]!;
   if (matches.length === 0) {
-    throw new Error(`${input.memberName}（${input.memberCode}）の定期課金がStripeに見つかりません`);
+    const hints: string[] = [];
+    for (const key of keys) {
+      try {
+        hints.push(...(await recentMembershipHints(key, input.nowUnix - 14 * 24 * 60 * 60)));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        hints.push(`請求一覧を読めませんでした: ${message}`);
+      }
+    }
+    const extra = hints.slice(0, 20).join(" / ");
+    throw new Error(
+      `${input.memberName}（${input.memberCode}）の定期課金がStripeに見つかりません${extra ? `。直近の月会費: ${extra}` : ""}`
+    );
   }
   throw new Error(`${input.memberName}の定期課金が複数あります。ここでは止められません`);
 }
