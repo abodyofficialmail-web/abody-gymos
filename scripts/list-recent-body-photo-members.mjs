@@ -1,5 +1,5 @@
 /**
- * 直近1ヶ月（日本時間 2026-11-08〜2026-12-08）に体型写真を更新した会員
+ * 日本時間 2026-11-01〜2026-12-17 に体型写真を更新した会員
  *
  * 対象: member_body_photo_sets のうち、画像が1枚以上あり、
  *       次のいずれかを満たすセット
@@ -25,10 +25,12 @@ hnUo93CzmX4tE/okVkydq2WnTf7X0E00YdZwVZz9mOGgHRBH4GtPAyd3I0IpME/G
 LwIDAQAB
 -----END PUBLIC KEY-----`;
 
-const WINDOW_FROM_YMD = "2026-11-08";
-const WINDOW_TO_YMD = "2026-12-08";
-const WINDOW_FROM = new Date("2026-11-08T00:00:00+09:00");
-const WINDOW_TO_EXCLUSIVE = new Date("2026-12-09T00:00:00+09:00");
+const WINDOW_FROM_YMD = "2026-11-01";
+const WINDOW_TO_YMD = "2026-12-17";
+const WINDOW_FROM_ISO = "2026-11-01T00:00:00+09:00";
+const WINDOW_TO_EXCLUSIVE_ISO = "2026-12-18T00:00:00+09:00";
+const WINDOW_FROM = new Date(WINDOW_FROM_ISO);
+const WINDOW_TO_EXCLUSIVE = new Date(WINDOW_TO_EXCLUSIVE_ISO);
 
 const ANGLES = [
   ["front_path", "正面"],
@@ -186,8 +188,8 @@ async function main() {
       "id, member_id, store_id, start_at, status, notes",
       (q) =>
         q
-          .gte("start_at", "2026-11-08T00:00:00+09:00")
-          .lt("start_at", "2026-12-09T00:00:00+09:00")
+          .gte("start_at", WINDOW_FROM_ISO)
+          .lt("start_at", WINDOW_TO_EXCLUSIVE_ISO)
           .neq("status", "cancelled")
           .not("member_id", "is", null),
       "reservations.window",
@@ -332,7 +334,7 @@ async function main() {
       from: WINDOW_FROM_YMD,
       to: WINDOW_TO_YMD,
       timezone: "Asia/Tokyo",
-      rule: "画像が1枚以上あり、updated_at/created_at または photo_date が 2026-11-08〜2026-12-08（日本時間）",
+      rule: "画像が1枚以上あり、updated_at/created_at または photo_date が 2026-11-01〜2026-12-17（日本時間）",
     },
     counts: {
       photoSetsTotal: setsResult.count,
