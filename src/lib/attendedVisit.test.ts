@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { countAttendedVisits, isTrainingVisitNote } from "./attendedVisit.ts";
+import { countAttendedVisits, isTrainingVisitNote, listAttendedVisitDates } from "./attendedVisit.ts";
 
 const now = "2026-11-30T03:00:00.000Z"; // 11/30 12:00 JST
 
@@ -41,5 +41,21 @@ describe("countAttendedVisits", () => {
       ],
     });
     assert.equal(count, 1);
+  });
+});
+
+describe("listAttendedVisitDates", () => {
+  it("marks started days and a karte day, and skips a future reservation", () => {
+    const dates = listAttendedVisitDates({
+      fromYmd: "2026-11-23",
+      toYmd: "2026-11-29",
+      nowIso: "2026-11-26T03:00:00.000Z",
+      reservations: [
+        { start_at: "2026-11-24T02:00:00.000Z", status: "confirmed" },
+        { start_at: "2026-11-28T02:00:00.000Z", status: "confirmed" },
+      ],
+      notes: [{ date: "2026-11-26", content: "【本日のトレーニング内容】" }],
+    });
+    assert.deepEqual(dates, ["2026-11-24", "2026-11-26"]);
   });
 });

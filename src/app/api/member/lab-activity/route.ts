@@ -1,7 +1,7 @@
 import { DateTime } from "luxon";
 import { getMemberIdFromCookie } from "../_cookies";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
-import { countAttendedVisits } from "@/lib/attendedVisit";
+import { countAttendedVisits, listAttendedVisitDates } from "@/lib/attendedVisit";
 import { isConsumedCancelNote } from "@/lib/karteConsumedCancel";
 import { PRIMARY_GOAL_OPTIONS } from "@/lib/goalHearing";
 import { membershipPlanLabel, parseMembershipPlan } from "@/lib/memberPlans";
@@ -65,13 +65,15 @@ export async function GET() {
     const monthKey = now.toFormat("yyyy-MM");
     const monthStart = now.startOf("month");
     const monthEnd = monthStart.plus({ months: 1 });
+    const weekStart = now.minus({ days: now.weekday - 1 }).startOf("day");
+    const rangeStart = weekStart < monthStart ? weekStart : monthStart;
 
     const [reservationQuery, noteQuery, storeQuery, hearingQuery] = await Promise.all([
       (supabase as any)
         .from("reservations")
         .select("start_at, end_at, status")
         .eq("member_id", memberId)
-        .gte("start_at", monthStart.toUTC().toISO() ?? monthStart.toISO())
+        .gte("start_at", rangeStart.toUTC().toISO() ?? rangeStart.toISO())
         .lt("start_at", monthEnd.toUTC().toISO() ?? monthEnd.toISO()),
       (supabase as any).from("client_notes").select("date, content, note_kind").eq("member_id", memberId),
       member.store_id
@@ -112,6 +114,20 @@ export async function GET() {
       monthKey,
       nowIso,
     });
+    const weekLabels = ["月", "火", "水", "木", "金", "土", "日"];
+    const weekVisitDates = new Set(
+      listAttendedVisitDates({
+        reservations,
+        notes,
+        fromYmd: weekStart.toISODate() ?? "",
+        toYmd: weekStart.plus({ days: 6 }).toISODate() ?? "",
+        nowIso,
+      })
+    );
+    const weekDays = weekLabels.map((label, index) => {
+      const ymd = weekStart.plus({ days: index }).toISODate() ?? "";
+      return { label, visited: weekVisitDates.has(ymd) };
+    });
     const hearing = hearingQuery.error ? null : hearingQuery.data;
     const qualitative = [
       goalLabel(hearing?.primary_goal),
@@ -134,6 +150,7 @@ export async function GET() {
       storeName: storeQuery.error ? null : (storeQuery.data?.name ?? null),
       planLabel: membershipPlanLabel(parseMembershipPlan(member.membership_plan)),
       visitCount,
+      weekDays,
       totalMinutes: sumAttendedSessionMinutes(reservations, monthKey, nowIso),
       exerciseCount: records.filter((record) => record.trainedThisMonth).length,
       personalBestCount: records.filter((record) => record.updatedThisMonth).length,

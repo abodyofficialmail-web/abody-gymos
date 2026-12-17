@@ -17,7 +17,7 @@ import { isYearReviewKarteContent } from "@/lib/yearReview2027";
 import { BodyMap } from "@/components/member/lab/BodyMap";
 import { MonthReport } from "@/components/member/lab/MonthReport";
 import { ShareStudio, type ShareDraft } from "@/components/member/lab/ShareStudio";
-import { Activity, Bell, Calendar, ChevronLeft, ClipboardList, Home, User } from "lucide-react";
+import { Activity, Bell, Calendar, Check, ChevronLeft, ChevronRight, ClipboardList, Clock, Dumbbell, Home, Image as ImageIcon, Pencil, Share2, Trophy, User } from "lucide-react";
 import { DateTime } from "luxon";
 import { useEffect, useMemo, useState } from "react";
 
@@ -49,6 +49,7 @@ type LabActivity = {
   storeName: string | null;
   planLabel: string;
   visitCount: number;
+  weekDays?: Array<{ label: string; visited: boolean }>;
   totalMinutes: number | null;
   exerciseCount: number;
   personalBestCount: number;
@@ -143,32 +144,84 @@ function photoUrl(set: MemberBodyPhotoSetView | null | undefined) {
 
 function ActivityRing({ visits, goal }: { visits: number; goal: number | null }) {
   const pct = goal && goal > 0 ? Math.min(100, Math.round((visits / goal) * 100)) : 0;
-  const radius = 46;
+  const radius = 42;
   const circ = 2 * Math.PI * radius;
   const dash = goal ? (pct / 100) * circ : 0;
   return (
-    <svg viewBox="0 0 120 120" className="h-[7.5rem] w-[7.5rem] shrink-0" aria-hidden>
-      <circle cx="60" cy="60" r={radius} stroke="#30454E" strokeWidth="9" fill="none" />
+    <svg viewBox="0 0 120 120" className="h-28 w-28 shrink-0" aria-hidden>
+      <circle cx="60" cy="60" r={radius} stroke="#30454E" strokeWidth="8" fill="none" />
       {goal ? (
         <circle
           cx="60"
           cy="60"
           r={radius}
           stroke="#48E5B5"
-          strokeWidth="9"
+          strokeWidth="8"
           fill="none"
           strokeLinecap="round"
           strokeDasharray={`${dash} ${circ - dash}`}
           transform="rotate(-90 60 60)"
         />
       ) : null}
-      <text x="60" y="58" textAnchor="middle" fill="#FFFFFF" fontSize="26" fontFamily="Inter, sans-serif" fontWeight="700">
-        {goal ? `${pct}%` : String(visits)}
+      <text x="60" y="58" textAnchor="middle" fill="#FFFFFF" fontSize={goal ? "20" : "26"} fontFamily="Inter, sans-serif" fontWeight="700">
+        {goal ? `${visits}/${goal}` : String(visits)}
       </text>
-      <text x="60" y="76" textAnchor="middle" fill="#91A6B0" fontSize="10">
-        {goal ? "達成率" : "来店"}
+      <text x="60" y="76" textAnchor="middle" fill="#91A6B0" fontSize="9" letterSpacing="1">
+        {goal ? "WORKOUTS" : "来店"}
       </text>
     </svg>
+  );
+}
+
+function MiniGrowth({ first, latest }: { first: number; latest: number }) {
+  const min = Math.min(first, latest);
+  const max = Math.max(first, latest);
+  const span = Math.max(0.1, max - min);
+  const y = (kg: number) => 28 - ((kg - min) / span) * 18;
+  const y1 = first === latest ? 18 : y(first);
+  const y2 = first === latest ? 18 : y(latest);
+  return (
+    <svg viewBox="0 0 120 36" className="mt-1 h-8 w-full" aria-hidden>
+      <path d={`M8,${y1} L112,${y2}`} fill="none" stroke="#48E5B5" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="8" cy={y1} r="3" fill="#48E5B5" />
+      <circle cx="112" cy={y2} r="3" fill="#48E5B5" />
+    </svg>
+  );
+}
+
+function growthFromFirst(firstKg: number, bestKg: number) {
+  if (!(firstKg > 0)) return null;
+  return Math.round(((bestKg - firstKg) / firstKg) * 1000) / 10;
+}
+
+function GoalMetric({
+  label,
+  target,
+  baseline,
+  unit,
+}: {
+  label: string;
+  target: number;
+  baseline: number | null;
+  unit: string;
+}) {
+  const delta = baseline != null ? Math.round((target - baseline) * 10) / 10 : null;
+  const deltaText =
+    delta == null ? null : `${delta > 0 ? "+" : ""}${Number.isInteger(delta) ? delta : delta.toFixed(1)}${unit}を目指す`;
+  return (
+    <div className="rounded-xl bg-[#223742] px-3 py-2">
+      <div className="text-[10px] text-[#91A6B0]">{label}</div>
+      <div className="mt-0.5 text-xl font-bold text-[#48E5B5]" style={{ fontFamily: "Inter, sans-serif" }}>
+        {Number.isInteger(target) ? target : target.toFixed(1)}
+        <span className="ml-0.5 text-xs font-medium">{unit}</span>
+      </div>
+      {baseline != null ? (
+        <div className="text-[10px] text-[#91A6B0]">目標設定時 {Number.isInteger(baseline) ? baseline : baseline.toFixed(1)}{unit}</div>
+      ) : (
+        <div className="text-[10px] text-[#91A6B0]">目標の数字です</div>
+      )}
+      {deltaText ? <div className="text-[11px] font-semibold text-white">{deltaText}</div> : null}
+    </div>
   );
 }
 
@@ -254,6 +307,8 @@ export function MemberLabPage({
   const [selectedExercise, setSelectedExercise] = useState<string | null>(null);
   const [share, setShare] = useState<ShareDraft | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [goalEditorOpen, setGoalEditorOpen] = useState(false);
+  const [goalPhotoOpen, setGoalPhotoOpen] = useState(false);
   const [reservationOn, setReservationOn] = useState(reservationReminderOn);
   const [weightOn, setWeightOn] = useState(weightReminderOn);
 
@@ -393,14 +448,14 @@ export function MemberLabPage({
             />
           </div>
         ) : tab === "home" ? (
-          <div className="space-y-4 px-4 pt-5">
+          <div className="space-y-3 px-4 pt-5">
             <header className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[11px] font-semibold tracking-[0.18em] text-[#48E5B5]">ABODY LAB</div>
-                <h1 className="mt-2 truncate text-xl font-bold">
+                <h1 className="mt-1 truncate text-xl font-bold">
                   {memberName ? `こんにちは、${memberName}さん` : "こんにちは"}
                 </h1>
-                <p className="mt-1 text-sm text-[#91A6B0]">成長を、科学する。</p>
+                <p className="mt-0.5 text-sm text-[#91A6B0]">昨日よりも、理想の自分へ。</p>
               </div>
               <div className="flex shrink-0 gap-2">
                 <button
@@ -422,257 +477,317 @@ export function MemberLabPage({
               </div>
             </header>
 
-            <section className="rounded-2xl bg-[#192A35] p-4">
-              <div className="text-sm font-semibold">{activity?.monthLabel ?? "今月"}のアクティビティ</div>
-              {activityLoading ? <p className="mt-4 text-sm text-[#91A6B0]">来店とカルテを集計しています</p> : null}
-              {activityError ? <p className="mt-4 text-sm text-[#E7C76B]">{activityError}</p> : null}
-              {activity ? (
-                <>
-                  <div className="mt-3 flex items-center gap-4">
-                    <ActivityRing visits={activity.visitCount} goal={visitGoal} />
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div>
-                        <div className="text-[11px] text-[#91A6B0]">来店</div>
-                        <div className="text-lg font-bold" style={{ fontFamily: "Inter, sans-serif" }}>
-                          {visitGoal ? `${activity.visitCount}/${visitGoal}回` : `${activity.visitCount}回`}
-                        </div>
-                        {visitGoal ? (
-                          <div className="text-[11px] text-[#91A6B0]">
-                            {activity.visitCount >= visitGoal
-                              ? "今月の目標に届いています"
-                              : `あと${visitGoal - activity.visitCount}回`}
-                          </div>
-                        ) : (
-                          <div className="text-[11px] text-[#91A6B0]">目標は未設定です</div>
-                        )}
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-[#91A6B0]">トレーニング時間</div>
-                        <div className="text-lg font-bold text-[#64B8DB]" style={{ fontFamily: "Inter, sans-serif" }}>
-                          {activity.totalMinutes != null ? `${activity.totalMinutes}分` : "—"}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="mt-4 grid grid-cols-2 gap-2">
-                    <div className="rounded-xl bg-[#223742] px-3 py-2">
-                      <div className="text-[11px] text-[#91A6B0]">自己ベスト更新</div>
-                      <div className="text-xl font-bold text-[#E7C76B]" style={{ fontFamily: "Inter, sans-serif" }}>
-                        {activity.personalBestCount}
-                        <span className="ml-1 text-xs font-medium text-[#91A6B0]">種目</span>
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#223742] px-3 py-2">
-                      <div className="text-[11px] text-[#91A6B0]">今月の種目</div>
-                      <div className="text-xl font-bold" style={{ fontFamily: "Inter, sans-serif" }}>
-                        {activity.exerciseCount}
-                        <span className="ml-1 text-xs font-medium text-[#91A6B0]">種目</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="mt-4 border-t border-[#30454E] pt-3">
-                    <div className="text-[11px] text-[#91A6B0]">今月の来店目標（契約の上限とは別）</div>
-                    <div className="mt-2 flex gap-2">
-                      <input
-                        inputMode="numeric"
-                        value={goalInput}
-                        onChange={(e) => setGoalInput(e.target.value.replace(/[^\d]/g, "").slice(0, 2))}
-                        placeholder="回数"
-                        className="w-20 rounded-xl border border-[#30454E] bg-[#0E1922] px-3 py-2 text-sm text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={saveGoal}
-                        className="rounded-xl bg-[#48E5B5] px-3 py-2 text-sm font-semibold text-[#0E1922]"
-                      >
-                        保存
-                      </button>
-                      {visitGoal ? (
-                        <button type="button" onClick={clearGoal} className="px-2 text-xs text-[#91A6B0]">
-                          外す
-                        </button>
-                      ) : null}
-                    </div>
-                    <p className="mt-2 text-[11px] leading-relaxed text-[#91A6B0]">
-                      この目標は、この端末にだけ残ります。{goalMessage ? goalMessage : ""}
-                    </p>
-                    {visitGoal && activity.visitCount >= visitGoal ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setShare({
-                            kind: "goal",
-                            monthLabel: activity.monthLabel,
-                            visitCount: activity.visitCount,
-                            visitGoal,
-                            totalMinutes: activity.totalMinutes,
-                          })
-                        }
-                        className="mt-3 min-h-10 w-full rounded-xl bg-[#48E5B5] text-sm font-semibold text-[#0E1922]"
-                      >
-                        目標達成をシェアする
+            <section className="rounded-2xl bg-[#192A35] p-3">
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-semibold">{activity?.monthLabel ?? "今月"}のアクティビティ</div>
+                <button
+                  type="button"
+                  aria-label="来店目標を編集"
+                  onClick={() => setGoalEditorOpen((open) => !open)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-[#91A6B0]"
+                >
+                  <Pencil size={16} />
+                </button>
+              </div>
+              {goalEditorOpen ? (
+                <div className="mt-2 rounded-xl bg-[#223742] p-3">
+                  <div className="text-[11px] text-[#91A6B0]">今月の来店目標（契約の上限とは別）</div>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      inputMode="numeric"
+                      value={goalInput}
+                      onChange={(e) => setGoalInput(e.target.value.replace(/[^\d]/g, "").slice(0, 2))}
+                      placeholder="回数"
+                      className="w-20 rounded-xl border border-[#30454E] bg-[#0E1922] px-3 py-2 text-sm text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={saveGoal}
+                      className="rounded-xl bg-[#48E5B5] px-3 py-2 text-sm font-semibold text-[#0E1922]"
+                    >
+                      保存
+                    </button>
+                    {visitGoal ? (
+                      <button type="button" onClick={clearGoal} className="px-2 text-xs text-[#91A6B0]">
+                        外す
                       </button>
                     ) : null}
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-[#91A6B0]">
+                    いまは、この端末に保存します。{goalMessage ?? ""}
+                  </p>
+                </div>
+              ) : null}
+              {activityLoading ? <p className="mt-3 text-sm text-[#91A6B0]">来店とカルテを集計しています</p> : null}
+              {activityError ? <p className="mt-3 text-sm text-[#E7C76B]">{activityError}</p> : null}
+              {activity ? (
+                <>
+                  <div className="mt-2 flex items-center gap-3">
+                    <ActivityRing visits={activity.visitCount} goal={visitGoal} />
+                    <div className="min-w-0 flex-1">
+                      {visitGoal ? (
+                        <>
+                          <div className="text-[11px] text-[#91A6B0]">目標達成率</div>
+                          <div className="text-lg font-bold text-[#48E5B5]" style={{ fontFamily: "Inter, sans-serif" }}>
+                            {Math.min(100, Math.round((activity.visitCount / visitGoal) * 100))}%
+                          </div>
+                          <div className="mt-1 text-sm font-semibold">
+                            {activity.visitCount >= visitGoal
+                              ? "今月の目標に届いています"
+                              : `目標まであと${visitGoal - activity.visitCount}回`}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-sm font-semibold">今月の来店目標は未設定です</div>
+                          <button
+                            type="button"
+                            onClick={() => setGoalEditorOpen(true)}
+                            className="mt-1 text-sm font-semibold text-[#48E5B5]"
+                          >
+                            目標を入れる
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-1 text-center">
+                    <div>
+                      <Clock size={15} className="mx-auto text-[#64B8DB]" />
+                      <div className="mt-1 text-base font-bold" style={{ fontFamily: "Inter, sans-serif" }}>
+                        {activity.totalMinutes != null ? `${activity.totalMinutes}分` : "—"}
+                      </div>
+                      <div className="text-[10px] text-[#91A6B0]">運動時間</div>
+                    </div>
+                    <div>
+                      <Trophy size={15} className="mx-auto text-[#E7C76B]" />
+                      <div className="mt-1 text-base font-bold text-[#E7C76B]" style={{ fontFamily: "Inter, sans-serif" }}>
+                        {activity.personalBestCount}種目
+                      </div>
+                      <div className="text-[10px] text-[#91A6B0]">自己ベスト</div>
+                    </div>
+                    <div>
+                      <Dumbbell size={15} className="mx-auto text-[#48E5B5]" />
+                      <div className="mt-1 text-base font-bold" style={{ fontFamily: "Inter, sans-serif" }}>
+                        {activity.exerciseCount}種目
+                      </div>
+                      <div className="text-[10px] text-[#91A6B0]">実施種目</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex justify-between px-1">
+                    {(activity.weekDays ?? []).map((day) => (
+                      <div key={day.label} className="flex w-8 flex-col items-center gap-1">
+                        <span className="text-[10px] text-[#91A6B0]">{day.label}</span>
+                        {day.visited ? (
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#48E5B5] text-[#0E1922]">
+                            <Check size={12} strokeWidth={3} />
+                          </span>
+                        ) : (
+                          <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-[#30454E]" />
+                        )}
+                      </div>
+                    ))}
                   </div>
                 </>
               ) : null}
             </section>
 
-            <section className="rounded-2xl bg-[#192A35] p-4">
-              <div className="text-sm font-semibold">次のトレーニング</div>
+            <section className="rounded-2xl bg-[#192A35] p-3">
+              <div className="flex items-center justify-between">
+                <div className="text-[11px] font-semibold tracking-[0.14em] text-[#48E5B5]">NEXT TRAINING</div>
+                {upcoming.length > 1 ? (
+                  <div className="text-[11px] text-[#91A6B0]">他{upcoming.length - 1}件</div>
+                ) : null}
+              </div>
               {next ? (
-                <div className="mt-3">
-                  <div className="text-lg font-bold" style={{ fontFamily: "Inter, sans-serif" }}>
+                <div className="mt-1">
+                  <div className="text-base font-bold" style={{ fontFamily: "Inter, sans-serif" }}>
                     {DateTime.fromISO(next.start_at).setZone(TZ).toFormat("M/d")}（
-                    {dowLabel(DateTime.fromISO(next.start_at).setZone(TZ))}）{" "}
+                    {dowLabel(DateTime.fromISO(next.start_at).setZone(TZ))}）
                     {DateTime.fromISO(next.start_at).setZone(TZ).toFormat("HH:mm")}〜
                     {DateTime.fromISO(next.end_at).setZone(TZ).toFormat("HH:mm")}
                   </div>
-                  <div className="mt-1 text-sm text-[#91A6B0]">
-                    {[next.store_name, next.trainer_name || next.on_shift_trainer_names || "担当は当日ご案内"]
+                  <div className="mt-0.5 text-xs text-[#91A6B0]">
+                    {[
+                      next.store_name,
+                      next.trainer_name || next.on_shift_trainer_names || "",
+                      sessionMinutes(next.start_at, next.end_at) ? `${sessionMinutes(next.start_at, next.end_at)}分` : "",
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
-                    {sessionMinutes(next.start_at, next.end_at)
-                      ? ` · ${sessionMinutes(next.start_at, next.end_at)}分`
-                      : ""}
                   </div>
-                  {upcoming.length > 1 ? (
-                    <div className="mt-1 text-xs text-[#91A6B0]">ほかに{upcoming.length - 1}件の予約があります</div>
-                  ) : null}
                 </div>
               ) : (
-                <p className="mt-3 text-sm text-[#91A6B0]">次の予約はまだありません。</p>
+                <p className="mt-2 text-sm text-[#91A6B0]">次の予約はまだありません。</p>
               )}
               {remainingBookable != null ? (
-                <p className="mt-2 text-xs text-[#64B8DB]">いま追加で予約できる枠は、あと{remainingBookable}コマです</p>
+                <p className="mt-1 text-xs font-semibold text-[#48E5B5]">あと{remainingBookable}コマ予約可能</p>
               ) : null}
-              <div className="mt-4 grid grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 <a
                   href="/booking"
-                  className="flex min-h-11 items-center justify-center rounded-xl bg-[#48E5B5] px-3 text-sm font-semibold text-[#0E1922]"
+                  className="flex min-h-10 items-center justify-center rounded-xl bg-[#48E5B5] px-3 text-sm font-semibold text-[#0E1922]"
                 >
                   新しく予約する
                 </a>
                 <a
                   href="/member?classic=1"
-                  className="flex min-h-11 items-center justify-center rounded-xl border border-[#30454E] px-3 text-center text-sm font-semibold"
+                  className="flex min-h-10 items-center justify-center rounded-xl border border-[#30454E] px-3 text-center text-sm font-semibold"
                 >
-                  予約の確認・変更
+                  予約確認・変更
                 </a>
               </div>
             </section>
 
-            <section className="rounded-2xl bg-[#192A35] p-4">
-              <div className="text-[11px] font-semibold tracking-[0.14em] text-[#48E5B5]">GROWTH NOTE</div>
-              <h2 className="mt-1 text-sm font-semibold">成長メモ</h2>
-              <p className="mt-3 text-sm leading-relaxed text-white">
+            <section>
+              <h2 className="px-1 text-sm font-semibold">自己ベスト</h2>
+              {activityLoading ? <p className="mt-2 px-1 text-sm text-[#91A6B0]">記録を集計しています</p> : null}
+              {!activityLoading && activityError ? (
+                <div className="mt-2 rounded-2xl bg-[#192A35] px-3 py-3 text-sm text-[#91A6B0]">記録を読み込めませんでした。</div>
+              ) : null}
+              {!activityLoading && !activityError && highlightRecords.length === 0 ? (
+                <div className="mt-2 rounded-2xl bg-[#192A35] px-3 py-3 text-sm text-[#91A6B0]">
+                  まだ比較できる重量記録がありません。
+                </div>
+              ) : null}
+              {highlightRecords.length > 0 ? (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {highlightRecords.map((record) => {
+                    const pct = growthFromFirst(record.firstKg, record.bestKg);
+                    return (
+                      <article key={record.name} className="rounded-2xl bg-[#192A35] p-3">
+                        <div className={`flex items-center gap-1 text-[10px] font-semibold tracking-wide ${record.updatedThisMonth ? "text-[#E7C76B]" : "text-[#91A6B0]"}`}>
+                          <Trophy size={12} />
+                          {record.updatedThisMonth ? "NEW RECORD" : "RECORD"}
+                        </div>
+                        <h3 className="mt-1 truncate text-sm font-bold">{record.name}</h3>
+                        <div className="mt-1 text-2xl font-bold leading-none" style={{ fontFamily: "Inter, sans-serif" }}>
+                          {formatKg(record.bestKg).replace(/kg$/, "")}
+                          <span className="ml-0.5 text-xs font-medium text-[#91A6B0]">kg</span>
+                        </div>
+                        {pct != null && pct !== 0 ? (
+                          <div className="mt-1 text-sm font-bold text-[#48E5B5]" style={{ fontFamily: "Inter, sans-serif" }}>
+                            {pct > 0 ? "+" : ""}
+                            {pct}%
+                          </div>
+                        ) : (
+                          <div className="mt-1 text-[11px] text-[#91A6B0]">初回と同じ重量です</div>
+                        )}
+                        <MiniGrowth first={record.firstKg} latest={record.bestKg} />
+                        <div className="text-[10px] leading-relaxed text-[#91A6B0]">
+                          初回 {formatKg(record.firstKg)}
+                          <br />
+                          最高 {formatKg(record.bestKg)}
+                        </div>
+                        <div className="mt-2 flex items-center justify-between">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedExercise(record.name);
+                              setTab("karte");
+                            }}
+                            className="text-[10px] font-semibold text-[#91A6B0]"
+                          >
+                            カルテで見る
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`${record.name}をシェア`}
+                            onClick={() =>
+                              setShare({
+                                kind: "best",
+                                exercise: record.name,
+                                firstKg: record.firstKg,
+                                latestKg: record.bestKg,
+                                growthPct: pct,
+                                updated: record.updatedThisMonth,
+                              })
+                            }
+                            className="flex h-8 w-8 items-center justify-center text-[#48E5B5]"
+                          >
+                            <Share2 size={16} />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </section>
+
+            <section className="rounded-2xl bg-[#192A35] p-3">
+              <div className="text-[11px] font-semibold tracking-[0.14em] text-[#48E5B5]">MY GOAL</div>
+              {activity && activity.goals.qualitative.length > 0 ? (
+                <h2 className="mt-1 text-base font-bold">{activity.goals.qualitative.join("・")}</h2>
+              ) : (
+                <h2 className="mt-1 text-sm font-semibold">個人目標</h2>
+              )}
+              {activity && activity.goals.focusAreas.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {activity.goals.focusAreas.map((area) => (
+                    <span key={area} className="rounded-full bg-[#223742] px-2.5 py-1 text-[11px] font-semibold text-[#48E5B5]">
+                      {area}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              {activity?.goals.weight || activity?.goals.bodyFat ? (
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {activity.goals.weight ? (
+                    <GoalMetric label="目標体重" target={activity.goals.weight.target} baseline={activity.goals.weight.current} unit="kg" />
+                  ) : null}
+                  {activity.goals.bodyFat ? (
+                    <GoalMetric label="目標体脂肪率" target={activity.goals.bodyFat.target} baseline={activity.goals.bodyFat.current} unit="%" />
+                  ) : null}
+                </div>
+              ) : null}
+              {activity?.goals.waist ? (
+                <div className="mt-2">
+                  <GoalMetric label="目標ウエスト" target={activity.goals.waist.target} baseline={activity.goals.waist.current} unit="cm" />
+                </div>
+              ) : null}
+              {goalPhotos && goalPhotos.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setGoalPhotoOpen(true)}
+                  className="mt-3 flex w-full items-center justify-between rounded-xl bg-[#223742] px-3 py-2 text-left"
+                >
+                  <span className="flex items-center gap-2">
+                    <ImageIcon size={16} className="text-[#91A6B0]" />
+                    <span>
+                      <span className="block text-xs font-semibold">理想の身体</span>
+                      <span className="text-[11px] text-[#91A6B0]">目標写真を確認する</span>
+                    </span>
+                  </span>
+                  <ChevronRight size={16} className="text-[#91A6B0]" />
+                </button>
+              ) : null}
+              {!activityLoading && activityError ? (
+                <p className="mt-2 text-sm text-[#91A6B0]">目標ヒアリングを読み込めませんでした。</p>
+              ) : null}
+              {!activityLoading &&
+              !activityError &&
+              activity &&
+              activity.goals.qualitative.length === 0 &&
+              activity.goals.focusAreas.length === 0 &&
+              !activity.goals.weight &&
+              !activity.goals.bodyFat &&
+              !activity.goals.waist ? (
+                <p className="mt-2 text-sm text-[#91A6B0]">目標ヒアリングの記録はまだありません。</p>
+              ) : null}
+            </section>
+
+            <section className="rounded-2xl bg-[#192A35] p-3">
+              <div className="text-[11px] font-semibold tracking-[0.14em] text-[#48E5B5]">AI NOTE</div>
+              <h2 className="text-sm font-semibold">成長メモ</h2>
+              <p className="mt-2 text-sm leading-relaxed">
                 {activityLoading
                   ? "記録を確認しています"
                   : activity?.insight ?? "カルテに種目と重量が記録されると、ここに成長のコメントが出ます。"}
               </p>
             </section>
 
-            <section className="rounded-2xl bg-[#192A35] p-4">
-              <h2 className="text-sm font-semibold">マイゴール</h2>
-              {activity && (activity.goals.qualitative.length > 0 || activity.goals.focusAreas.length > 0) ? (
-                <div className="mt-3 space-y-2">
-                  {activity.goals.qualitative.map((label) => (
-                    <div key={label} className="rounded-xl bg-[#223742] px-3 py-2 text-sm">
-                      {label}
-                      <div className="mt-0.5 text-[11px] text-[#91A6B0]">目標ヒアリングの内容です。達成率は出していません</div>
-                    </div>
-                  ))}
-                  {activity.goals.focusAreas.length > 0 ? (
-                    <div className="text-xs text-[#91A6B0]">変えたい部位：{activity.goals.focusAreas.join("、")}</div>
-                  ) : null}
-                </div>
-              ) : null}
-              {activity?.goals.weight || activity?.goals.bodyFat || activity?.goals.waist ? (
-                <div className="mt-3 space-y-2">
-                  {activity.goals.weight ? (
-                    <MeasureLine label="体重" current={activity.goals.weight.current} target={activity.goals.weight.target} unit="kg" />
-                  ) : null}
-                  {activity.goals.bodyFat ? (
-                    <MeasureLine
-                      label="体脂肪率"
-                      current={activity.goals.bodyFat.current}
-                      target={activity.goals.bodyFat.target}
-                      unit="%"
-                    />
-                  ) : null}
-                  {activity.goals.waist ? (
-                    <MeasureLine label="ウエスト" current={activity.goals.waist.current} target={activity.goals.waist.target} unit="cm" />
-                  ) : null}
-                  <p className="text-[11px] leading-relaxed text-[#91A6B0]">数字は目標ヒアリングの記録です。今の計測値とは別にしています。</p>
-                </div>
-              ) : null}
-              {!activityLoading && activityError ? (
-                <p className="mt-3 text-sm text-[#91A6B0]">目標ヒアリングを読み込めませんでした。</p>
-              ) : null}
-              {!activityLoading &&
-              !activityError &&
-              activity &&
-              activity.goals.qualitative.length === 0 &&
-              !activity.goals.weight &&
-              !activity.goals.bodyFat &&
-              !activity.goals.waist ? (
-                <p className="mt-3 text-sm text-[#91A6B0]">目標ヒアリングの記録はまだありません。来店回数の目標は上のカードで入れられます。</p>
-              ) : null}
-            </section>
-
-            <section className="space-y-3">
-              <h2 className="px-1 text-sm font-semibold">自己ベスト</h2>
-              {activityLoading ? <p className="px-1 text-sm text-[#91A6B0]">記録を集計しています</p> : null}
-              {!activityLoading && activityError ? (
-                <div className="rounded-2xl bg-[#192A35] px-4 py-4 text-sm text-[#91A6B0]">記録を読み込めませんでした。</div>
-              ) : null}
-              {!activityLoading && !activityError && highlightRecords.length === 0 ? (
-                <div className="rounded-2xl bg-[#192A35] px-4 py-4 text-sm text-[#91A6B0]">
-                  まだ比較できる重量記録がありません。
-                </div>
-              ) : null}
-              {highlightRecords.map((record) => (
-                <article key={record.name} className="rounded-2xl bg-[#192A35] p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <h3 className="text-base font-bold">{record.name}</h3>
-                    <span className={`shrink-0 text-[11px] font-semibold ${record.updatedThisMonth ? "text-[#E7C76B]" : "text-[#48E5B5]"}`}>
-                      {record.updatedThisMonth ? "今月の自己ベスト" : "初回からの成長"}
-                    </span>
-                  </div>
-                  <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                    <Stat label="初回" value={formatKg(record.firstKg)} sub={shortDate(record.firstDate)} />
-                    <Stat label="最新" value={formatKg(record.latestKg)} sub={shortDate(record.latestDate)} accent />
-                    <Stat label="過去最高" value={formatKg(record.bestKg)} sub={shortDate(record.bestDate)} gold />
-                  </div>
-                  <div className="mt-3 text-sm text-[#91A6B0]">
-                    初回から {record.growthKg > 0 ? "+" : ""}
-                    {formatKg(record.growthKg)}
-                    {record.growthPct != null && record.growthPct !== 0
-                      ? `（${record.growthPct > 0 ? "+" : ""}${record.growthPct}%）`
-                      : ""}
-                    {record.updatedThisMonth && record.priorBestKg != null
-                      ? `　それまでの最高 ${formatKg(record.priorBestKg)}`
-                      : ""}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setShare({
-                        kind: "best",
-                        exercise: record.name,
-                        firstKg: record.firstKg,
-                        latestKg: record.updatedThisMonth && record.monthMaxKg != null ? record.monthMaxKg : record.latestKg,
-                        growthPct: record.growthPct,
-                        updated: record.updatedThisMonth,
-                      })
-                    }
-                    className="mt-3 min-h-10 w-full rounded-xl border border-[#30454E] text-sm font-semibold"
-                  >
-                    この記録をシェアする
-                  </button>
-                </article>
-              ))}
-            </section>
+            <MonthReport visitGoal={visitGoal} onShare={setShare} />
           </div>
         ) : null}
 
@@ -923,6 +1038,26 @@ export function MemberLabPage({
       {share ? (
         <ShareStudio draft={share} memberName={memberName} memberCode={memberCode} onClose={() => setShare(null)} />
       ) : null}
+      {goalPhotoOpen && goalPhotos && goalPhotos.length > 0 ? (
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-[#0E1922] px-4 pb-28 pt-5">
+          <div className="mx-auto w-full max-w-md">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">目標写真</h2>
+              <button type="button" onClick={() => setGoalPhotoOpen(false)} className="text-sm font-semibold text-[#48E5B5]">
+                閉じる
+              </button>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              {goalPhotos.map((photo) => (
+                <div key={photo.index} className="overflow-hidden rounded-xl bg-[#192A35]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={photo.url} alt="目標写真" className="aspect-[3/4] w-full object-cover" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <nav
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[#30454E] bg-[#0E1922]/95 backdrop-blur"
@@ -946,48 +1081,11 @@ export function MemberLabPage({
   );
 }
 
-function Stat({ label, value, sub, accent, gold }: { label: string; value: string; sub: string; accent?: boolean; gold?: boolean }) {
-  const color = gold ? "text-[#E7C76B]" : accent ? "text-[#48E5B5]" : "text-white";
-  return (
-    <div className="rounded-xl bg-[#223742] px-2 py-2">
-      <div className="text-[10px] text-[#91A6B0]">{label}</div>
-      <div className={`mt-1 text-sm font-bold ${color}`} style={{ fontFamily: "Inter, sans-serif" }}>
-        {value}
-      </div>
-      <div className="text-[10px] text-[#91A6B0]">{sub}</div>
-    </div>
-  );
-}
-
 function Mini({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg bg-[#192A35] px-2 py-2">
       <div className="text-[10px] text-[#91A6B0]">{label}</div>
       <div className="mt-0.5 break-words text-xs font-semibold">{value}</div>
-    </div>
-  );
-}
-
-function MeasureLine({
-  label,
-  current,
-  target,
-  unit,
-}: {
-  label: string;
-  current: number | null;
-  target: number;
-  unit: string;
-}) {
-  return (
-    <div className="rounded-xl bg-[#223742] px-3 py-2 text-sm">
-      <div className="text-[11px] text-[#91A6B0]">{label}</div>
-      <div className="mt-0.5">
-        {current != null ? `今 ${current}${unit}` : "今 未計測"}
-        <span className="text-[#91A6B0]"> → </span>
-        目標 {target}
-        {unit}
-      </div>
     </div>
   );
 }

@@ -69,3 +69,38 @@ export function countAttendedVisits(params: {
   }
   return count;
 }
+
+/** 期間内に来店した日。未来の予約は含めない。同じ日は1回。 */
+export function listAttendedVisitDates(params: {
+  reservations: VisitReservation[];
+  notes: VisitNote[];
+  fromYmd: string;
+  toYmd: string;
+  nowIso: string;
+  zone?: string;
+}): string[] {
+  const zone = params.zone ?? TZ;
+  const now = DateTime.fromISO(params.nowIso).setZone(zone);
+  const today = now.toISODate() ?? "";
+  if (!now.isValid || !params.fromYmd || !params.toYmd) return [];
+  const end = params.toYmd < today ? params.toYmd : today;
+  const dates = new Set<string>();
+
+  for (const row of params.reservations) {
+    if (String(row.status ?? "confirmed").trim().toLowerCase() === "cancelled") continue;
+    const start = DateTime.fromISO(row.start_at).setZone(zone);
+    if (!start.isValid || start.toMillis() > now.toMillis()) continue;
+    const ymd = start.toISODate();
+    if (!ymd || ymd < params.fromYmd || ymd > end) continue;
+    dates.add(ymd);
+  }
+
+  for (const note of params.notes) {
+    if (!isTrainingVisitNote(note)) continue;
+    const ymd = String(note.date ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(ymd) || ymd < params.fromYmd || ymd > end) continue;
+    dates.add(ymd);
+  }
+
+  return [...dates].sort();
+}
