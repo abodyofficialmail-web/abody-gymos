@@ -14,6 +14,7 @@ import {
   type OpenSlotTaskKey,
 } from "@/lib/openSlotTasks";
 import { pushOpsLineImages, pushOpsLineNotice } from "@/lib/paymentLinkNotify";
+import { OPEN_SLOT_PHOTO_BASE64_MAX, openSlotBodyError } from "@/lib/openSlotPhoto";
 import { validateOpenSlotSupplies } from "@/lib/openSlotSupplies";
 import { isShinjukuStoreName, validateShinjukuCleaningSubmission } from "@/lib/shinjukuOpenSlotCleaning";
 import {
@@ -40,7 +41,7 @@ const cleaningSchema = z.object({
       z.object({
         place_key: z.string().min(1).max(40),
         step_key: z.string().min(1).max(40),
-        data_base64: z.string().min(100).max(700_000),
+        data_base64: z.string().min(100).max(OPEN_SLOT_PHOTO_BASE64_MAX),
       })
     )
     .max(8),
@@ -57,7 +58,7 @@ const suppliesSchema = z.object({
       })
     )
     .max(9),
-  receipts: z.array(z.object({ data_base64: z.string().min(100).max(700_000) })).max(3),
+  receipts: z.array(z.object({ data_base64: z.string().min(100).max(OPEN_SLOT_PHOTO_BASE64_MAX) })).max(3),
 });
 
 const postSchema = z.object({
@@ -149,7 +150,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const parsed = postSchema.safeParse(await request.json().catch(() => null));
-    if (!parsed.success) return jsonResponse({ error: "入力内容を確認してください", detail: parsed.error.flatten() }, 400);
+    if (!parsed.success) return jsonResponse({ error: openSlotBodyError(parsed.error.issues) }, 400);
 
     const body = parsed.data;
     const task = openSlotTaskByKey(body.task_key);

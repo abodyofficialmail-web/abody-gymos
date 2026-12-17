@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { compressPhotoJpeg } from "@/lib/compressPhotoJpeg";
+import { openSlotPhotoBudget } from "@/lib/openSlotPhoto";
 import { OPEN_SLOT_SUPPLY_ITEMS, validateOpenSlotSupplies, type OpenSlotSupplyKey } from "@/lib/openSlotSupplies";
 
 type TrainerOption = { id: string; display_name: string };
@@ -13,36 +15,6 @@ export type SuppliesSubmit = {
 };
 
 const MAX_RECEIPTS = 3;
-
-function compressToJpeg(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      const maxEdge = 1280;
-      const scale = Math.min(1, maxEdge / Math.max(image.width, image.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        URL.revokeObjectURL(url);
-        reject(new Error("写真を処理できません"));
-        return;
-      }
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      const base64 = canvas.toDataURL("image/jpeg", 0.72).split(",")[1] ?? "";
-      if (!base64) reject(new Error("写真を処理できません"));
-      else resolve(base64);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("写真を読み取れません"));
-    };
-    image.src = url;
-  });
-}
 
 export function SuppliesTaskForm(props: {
   trainers: TrainerOption[];
@@ -69,7 +41,7 @@ export function SuppliesTaskForm(props: {
     if (!file) return;
     setErr(null);
     try {
-      const base64 = await compressToJpeg(file);
+      const base64 = await compressPhotoJpeg(file, openSlotPhotoBudget(MAX_RECEIPTS));
       setReceipts((current) => (current.length >= MAX_RECEIPTS ? current : [...current, base64]));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "写真を読み取れません");
