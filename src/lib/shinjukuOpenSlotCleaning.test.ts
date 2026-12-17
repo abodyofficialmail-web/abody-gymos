@@ -4,6 +4,7 @@ import { cleaningPhotoSlots } from "./uenoOpenSlotCleaning.ts";
 import {
   SHINJUKU_CLEANING_AREAS,
   isShinjukuStoreName,
+  showsShinjukuOpenSlotReview,
   validateShinjukuCleaningSubmission,
 } from "./shinjukuOpenSlotCleaning.ts";
 
@@ -14,6 +15,13 @@ describe("shinjuku open slot cleaning", () => {
     assert.equal(isShinjukuStoreName("新宿"), true);
     assert.equal(isShinjukuStoreName("新宿店"), true);
     assert.equal(isShinjukuStoreName("上野"), false);
+  });
+
+  it("shows the open-slot task column on December 16 for Shinjuku only", () => {
+    assert.equal(showsShinjukuOpenSlotReview("新宿", "2026-12-16"), true);
+    assert.equal(showsShinjukuOpenSlotReview("新宿店", "2026-12-16"), true);
+    assert.equal(showsShinjukuOpenSlotReview("新宿", "2026-12-17"), false);
+    assert.equal(showsShinjukuOpenSlotReview("上野", "2026-12-16"), false);
   });
 
   it("asks the sink for three step photos and the drain for one photo", () => {

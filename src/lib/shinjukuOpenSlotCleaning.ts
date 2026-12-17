@@ -194,6 +194,13 @@ export function isShinjukuStoreName(name: string): boolean {
   return String(name ?? "").replace(/店$/u, "").trim() === "新宿";
 }
 
+/** 当日以外でも、新宿のこの日だけ空き枠タスクの欄を出して中身を確認する。 */
+export const SHINJUKU_OPEN_SLOT_REVIEW_DATE = "2026-12-16";
+
+export function showsShinjukuOpenSlotReview(storeName: string, dateYmd: string): boolean {
+  return isShinjukuStoreName(storeName) && dateYmd === SHINJUKU_OPEN_SLOT_REVIEW_DATE;
+}
+
 export function validateShinjukuCleaningSubmission(input: {
   areaKey: string;
   slotStart: string;

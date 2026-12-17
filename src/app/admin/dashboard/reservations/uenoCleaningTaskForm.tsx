@@ -32,6 +32,7 @@ export function UenoCleaningTaskForm(props: {
   trainers: TrainerOption[];
   defaultTrainerId: string;
   busy: boolean;
+  reviewOnly?: boolean;
   onSubmit: (input: UenoCleaningSubmit) => Promise<void>;
 }) {
   const areas = props.areas ?? UENO_CLEANING_AREAS;
@@ -64,6 +65,7 @@ export function UenoCleaningTaskForm(props: {
   };
 
   const submit = async () => {
+    if (props.reviewOnly) return;
     if (!area) {
       setErr("掃除の場所を選んでください");
       return;
@@ -283,6 +285,9 @@ export function UenoCleaningTaskForm(props: {
         />
       ) : null}
       {err ? <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{err}</div> : null}
+      {props.reviewOnly ? (
+        <p className="text-sm text-slate-600">この日は中身の確認です。報告は送れません。</p>
+      ) : (
       <button
         type="button"
         onClick={() => void submit()}
@@ -291,6 +296,7 @@ export function UenoCleaningTaskForm(props: {
       >
         {props.busy ? "送信中…" : "実行して報告"}
       </button>
+      )}
     </div>
   );
 }

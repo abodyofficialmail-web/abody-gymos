@@ -15,6 +15,7 @@ import {
   SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE,
 } from "@/lib/booking/sakuragichoTodayFreeze";
 import { isSessionOnLocalDate, staffCanCancelReservation } from "@/lib/karteConsumedCancel";
+import { showsShinjukuOpenSlotReview } from "@/lib/shinjukuOpenSlotCleaning";
 import {
   OpenSlotTaskPanel,
   type OpenSlotDto,
@@ -386,9 +387,12 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
   );
 
   const todayYmd = useMemo(() => DateTime.now().setZone(TZ).toISODate()!, []);
+  const showOpenSlotColumn = Boolean(
+    selectedYmd && (selectedYmd === todayYmd || showsShinjukuOpenSlotReview(selectedStoreName, selectedYmd))
+  );
 
   const loadOpenSlotTasks = useCallback(async () => {
-    if (!selectedStoreId || !selectedYmd || selectedYmd !== todayYmd) {
+    if (!selectedStoreId || !selectedYmd || !showOpenSlotColumn) {
       setOpenSlots([]);
       setSlotReports([]);
       return;
@@ -399,7 +403,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
     setOpenSlots(data.slots ?? []);
     setSlotReports(data.reports ?? []);
     setSlotReportsReady(data.reports_ready !== false);
-  }, [selectedStoreId, selectedYmd, todayYmd]);
+  }, [selectedStoreId, selectedYmd, showOpenSlotColumn]);
 
   useEffect(() => {
     if (stores.length === 0) return;
@@ -423,7 +427,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
   }, [stores, todayYmd, slotReload]);
 
   useEffect(() => {
-    if (!selectedStoreId || selectedYmd !== todayYmd) {
+    if (!selectedStoreId || !showOpenSlotColumn) {
       setOpenSlots([]);
       setSlotReports([]);
       return;
@@ -439,13 +443,13 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
     return () => {
       cancelled = true;
     };
-  }, [loadOpenSlotTasks, selectedStoreId, selectedYmd, todayYmd]);
+  }, [loadOpenSlotTasks, selectedStoreId, showOpenSlotColumn]);
 
   useEffect(() => {
     if (slotReload === 0) return;
-    if (!selectedStoreId || selectedYmd !== todayYmd) return;
+    if (!selectedStoreId || !showOpenSlotColumn) return;
     loadOpenSlotTasks().catch(() => undefined);
-  }, [loadOpenSlotTasks, selectedStoreId, selectedYmd, slotReload, todayYmd]);
+  }, [loadOpenSlotTasks, selectedStoreId, showOpenSlotColumn, slotReload]);
 
   useEffect(() => {
     apiGet<{ operator: { trainer_id: string; display_name: string } | null }>("/api/admin/reservation-ops-session")
@@ -1141,7 +1145,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
   const dayTimeline = useMemo((): DayTimelineEntry[] => {
     const entries: DayTimelineEntry[] = [];
     const sameSlot = (a: string, b: string) => Math.abs(DateTime.fromISO(a).toMillis() - DateTime.fromISO(b).toMillis()) < 2000;
-    const openList = selectedYmd === todayYmd ? (openSlots ?? []) : [];
+    const openList = showOpenSlotColumn ? (openSlots ?? []) : [];
     for (const r of selectedDayRows) {
       entries.push({ kind: "reservation", sort: DateTime.fromISO(r.start_at).toMillis(), r });
     }
@@ -1163,7 +1167,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
     const kindOrder = (kind: DayTimelineEntry["kind"]) => (kind === "break" ? 0 : kind === "reservation" ? 1 : kind === "open" ? 2 : 3);
     entries.sort((a, b) => a.sort - b.sort || kindOrder(a.kind) - kindOrder(b.kind));
     return entries;
-  }, [selectedDayRows, dayBreakItems, openSlots, slotReports, selectedYmd, todayYmd]);
+  }, [selectedDayRows, dayBreakItems, openSlots, slotReports, showOpenSlotColumn]);
 
   return (
     <div className="space-y-3">
@@ -1346,12 +1350,14 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
               {sakuragichoDayClosed ? (
                 <div className="mt-1 text-xs font-semibold text-amber-800">{SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE}</div>
               ) : null}
-              {selectedYmd === todayYmd && (openSlots?.length ?? 0) > 0 ? (
+              {showOpenSlotColumn && (openSlots?.length ?? 0) > 0 ? (
                 <div className="mt-1 text-xs font-semibold text-emerald-800">
-                  空き枠が {openSlots?.length} 件あります。枠からタスクを実行すると、ゆうととテストアカウントに報告します。
+                  {selectedYmd === todayYmd
+                    ? `空き枠が ${openSlots?.length} 件あります。枠からタスクを実行すると、ゆうととテストアカウントに報告します。`
+                    : `空き枠が ${openSlots?.length} 件あります。中身を確認できます。この日からは報告を送りません。`}
                 </div>
               ) : null}
-              {selectedYmd === todayYmd && !slotReportsReady ? (
+              {showOpenSlotColumn && !slotReportsReady ? (
                 <div className="mt-1 text-xs font-semibold text-amber-800">
                   報告の保存先がまだありません。データベースへ open_slot_task_reports の追加が必要です。
                 </div>
@@ -1395,13 +1401,13 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
           {rows === null || dayShiftsByStore === null ? (
             <div className="text-sm text-slate-600">読み込み中…</div>
           ) : null}
-          {selectedYmd === todayYmd && openSlots === null && rows !== null ? (
+          {showOpenSlotColumn && openSlots === null && rows !== null ? (
             <div className="text-xs text-slate-500">空き枠を確認しています…</div>
           ) : null}
 
-          {rows !== null && dayShiftsByStore !== null && (selectedYmd !== todayYmd || openSlots !== null) && dayTimeline.length === 0 ? (
+          {rows !== null && dayShiftsByStore !== null && (!showOpenSlotColumn || openSlots !== null) && dayTimeline.length === 0 ? (
             <div className="text-sm text-slate-600">
-              {selectedYmd === todayYmd ? "この日の予約・休憩・空き枠はありません。" : "この日の予約・休憩はありません。"}
+              {showOpenSlotColumn ? "この日の予約・休憩・空き枠はありません。" : "この日の予約・休憩はありません。"}
             </div>
           ) : null}
 
@@ -1455,7 +1461,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
                         onClick={() => setTaskSlot(slot)}
                         className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800"
                       >
-                        タスクを選ぶ
+                        {selectedYmd === todayYmd ? "タスクを選ぶ" : "中身を見る"}
                       </button>
                     </div>
                   </div>
@@ -1646,6 +1652,7 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
         <OpenSlotTaskPanel
           storeId={selectedStoreId}
           storeName={selectedStoreName}
+          reviewOnly={selectedYmd !== todayYmd}
           slot={taskSlot}
           reservations={selectedDayRows}
           trainers={operatorTrainers}

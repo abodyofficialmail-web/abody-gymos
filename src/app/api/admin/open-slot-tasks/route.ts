@@ -16,7 +16,11 @@ import {
 import { pushOpsLineImages, pushOpsLineNotice } from "@/lib/paymentLinkNotify";
 import { OPEN_SLOT_PHOTO_BASE64_MAX, openSlotBodyError } from "@/lib/openSlotPhoto";
 import { validateOpenSlotSupplies } from "@/lib/openSlotSupplies";
-import { isShinjukuStoreName, validateShinjukuCleaningSubmission } from "@/lib/shinjukuOpenSlotCleaning";
+import {
+  isShinjukuStoreName,
+  SHINJUKU_OPEN_SLOT_REVIEW_DATE,
+  validateShinjukuCleaningSubmission,
+} from "@/lib/shinjukuOpenSlotCleaning";
 import {
   isUenoStoreName,
   validateUenoCleaningSubmission,
@@ -120,9 +124,14 @@ export async function GET(request: Request) {
       return jsonResponse({ error: "店舗と日付を確認してください" }, 400);
     }
     const today = DateTime.now().setZone(TZ).toISODate();
-    const slots = dateYmd === today ? await listTodayOpenSlots(storeId, dateYmd) : [];
-
     const supabase = createSupabaseServiceClient();
+    let includeSlots = dateYmd === today;
+    if (!includeSlots && dateYmd === SHINJUKU_OPEN_SLOT_REVIEW_DATE) {
+      const { data: store, error: storeErr } = await supabase.from("stores").select("name").eq("id", storeId).maybeSingle();
+      if (storeErr) return jsonResponse({ error: "店舗の確認に失敗しました", detail: storeErr.message }, 500);
+      includeSlots = isShinjukuStoreName(String(store?.name ?? ""));
+    }
+    const slots = includeSlots ? await listTodayOpenSlots(storeId, dateYmd) : [];
     const dayStart = DateTime.fromISO(dateYmd, { zone: TZ }).startOf("day").toUTC().toISO();
     const dayEnd = DateTime.fromISO(dateYmd, { zone: TZ }).plus({ days: 1 }).startOf("day").toUTC().toISO();
     const { data, error } = await supabase

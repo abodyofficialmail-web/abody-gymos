@@ -80,6 +80,7 @@ async function apiPost<T>(path: string, body: unknown): Promise<T> {
 export function OpenSlotTaskPanel(props: {
   storeId: string;
   storeName: string;
+  reviewOnly?: boolean;
   slot: OpenSlotDto;
   reservations: ReservationRow[];
   trainers: TrainerOption[];
@@ -179,6 +180,7 @@ export function OpenSlotTaskPanel(props: {
   );
 
   const submit = async () => {
+    if (props.reviewOnly) return;
     if (!taskKey) {
       setErr("タスクを選んでください");
       return;
@@ -242,6 +244,7 @@ export function OpenSlotTaskPanel(props: {
   };
 
   const submitLowBooking = async () => {
+    if (props.reviewOnly) return;
     if (!Number.isInteger(lowBookingLimit) || lowBookingLimit < 0 || lowBookingLimit > 31) {
       setErr("回数は0から31で入れてください");
       return;
@@ -289,6 +292,7 @@ export function OpenSlotTaskPanel(props: {
   };
 
   const submitSupplies = async (input: SuppliesSubmit) => {
+    if (props.reviewOnly) return;
     setErr(null);
     setBusy(true);
     try {
@@ -323,6 +327,7 @@ export function OpenSlotTaskPanel(props: {
   };
 
   const submitUenoCleaning = async (input: UenoCleaningSubmit) => {
+    if (props.reviewOnly) return;
     setErr(null);
     setBusy(true);
     try {
@@ -368,7 +373,9 @@ export function OpenSlotTaskPanel(props: {
               空き枠 {hhmm(props.slot.start_at)}〜{hhmm(props.slot.end_at)}
             </div>
             <div className="mt-1 text-xs text-slate-500">
-              {props.storeName} / 実行するとゆうととテストアカウントに報告します
+              {props.reviewOnly
+                ? `${props.storeName} / この日は中身の確認です。報告は送りません`
+                : `${props.storeName} / 実行するとゆうととテストアカウントに報告します`}
             </div>
           </div>
           <button
@@ -409,7 +416,7 @@ export function OpenSlotTaskPanel(props: {
               })}
             </div>
 
-            {taskKey === "invite" ? (
+            {taskKey === "invite" && !props.reviewOnly ? (
               <div>
                 <div className="text-xs font-semibold text-slate-700">案内する会員</div>
                 {member ? (
@@ -450,7 +457,7 @@ export function OpenSlotTaskPanel(props: {
               </div>
             ) : null}
 
-            {taskKey === "extend" ? (
+            {taskKey === "extend" && !props.reviewOnly ? (
               <div className="space-y-4">
                 <div>
                 <div className="text-xs font-semibold text-slate-700">延長する予約</div>
@@ -549,8 +556,11 @@ export function OpenSlotTaskPanel(props: {
                 trainers={props.trainers}
                 defaultTrainerId={trainerId}
                 busy={busy}
+                reviewOnly={props.reviewOnly}
                 onSubmit={submitUenoCleaning}
               />
+            ) : props.reviewOnly ? (
+              task ? <p className="text-sm text-slate-600">この日は中身の確認です。報告は送れません。</p> : null
             ) : taskKey === "supplies" ? (
               <SuppliesTaskForm
                 trainers={props.trainers}
