@@ -1,5 +1,6 @@
 "use client";
 
+import { MemberSettingsPanel } from "@/components/member/MemberSettingsPanel";
 import { WeightLogPanel } from "@/components/member/WeightLogPanel";
 import { MemberNutritionTargetReadOnly } from "@/components/karte/MemberNutritionTargetSection";
 import type { WeightProgressPanelData } from "@/components/weight-progress/WeightProgressPanel";
@@ -16,7 +17,7 @@ import { isYearReviewKarteContent } from "@/lib/yearReview2027";
 import { BodyMap } from "@/components/member/lab/BodyMap";
 import { MonthReport } from "@/components/member/lab/MonthReport";
 import { ShareStudio, type ShareDraft } from "@/components/member/lab/ShareStudio";
-import { Activity, Bell, Calendar, ClipboardList, Home, User } from "lucide-react";
+import { Activity, Bell, Calendar, ChevronLeft, ClipboardList, Home, User } from "lucide-react";
 import { DateTime } from "luxon";
 import { useEffect, useMemo, useState } from "react";
 
@@ -252,6 +253,9 @@ export function MemberLabPage({
   const [partPeriod, setPartPeriod] = useState<PartPeriod>("thisMonth");
   const [selectedExercise, setSelectedExercise] = useState<string | null>(null);
   const [share, setShare] = useState<ShareDraft | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reservationOn, setReservationOn] = useState(reservationReminderOn);
+  const [weightOn, setWeightOn] = useState(weightReminderOn);
 
   useEffect(() => {
     const id = "abody-lab-fonts";
@@ -346,7 +350,10 @@ export function MemberLabPage({
     return (
       <button
         type="button"
-        onClick={() => setTab(id)}
+        onClick={() => {
+          setSettingsOpen(false);
+          setTab(id);
+        }}
         className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${active ? "text-[#48E5B5]" : "text-[#91A6B0]"}`}
       >
         <Icon size={20} strokeWidth={active ? 2.4 : 1.8} />
@@ -361,7 +368,31 @@ export function MemberLabPage({
       style={{ fontFamily: '"Noto Sans JP", "Hiragino Sans", sans-serif' }}
     >
       <div className="mx-auto min-h-screen w-full max-w-md pb-28">
-        {tab === "home" ? (
+        {settingsOpen ? (
+          <div className="space-y-4 px-4 pt-5">
+            <header className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#192A35] text-[#91A6B0]"
+                aria-label="戻る"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <div>
+                <div className="text-[11px] font-semibold tracking-[0.18em] text-[#48E5B5]">SETTINGS</div>
+                <h1 className="text-xl font-bold">通知とアカウント</h1>
+              </div>
+            </header>
+            <MemberSettingsPanel
+              tone="lab"
+              onReminderChange={(next) => {
+                if (typeof next.reservation === "boolean") setReservationOn(next.reservation);
+                if (typeof next.weight === "boolean") setWeightOn(next.weight);
+              }}
+            />
+          </div>
+        ) : tab === "home" ? (
           <div className="space-y-4 px-4 pt-5">
             <header className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -372,13 +403,14 @@ export function MemberLabPage({
                 <p className="mt-1 text-sm text-[#91A6B0]">成長を、科学する。</p>
               </div>
               <div className="flex shrink-0 gap-2">
-                <a
-                  href="/member/settings"
+                <button
+                  type="button"
                   aria-label="通知設定"
+                  onClick={() => setSettingsOpen(true)}
                   className="flex h-10 w-10 items-center justify-center rounded-full bg-[#192A35] text-[#91A6B0]"
                 >
                   <Bell size={18} />
-                </a>
+                </button>
                 <button
                   type="button"
                   aria-label="マイ情報"
@@ -849,15 +881,21 @@ export function MemberLabPage({
               <Info label="所属店舗" value={activityLoading ? "読み込み中" : activity?.storeName || "未登録"} />
               <Info label="契約プラン" value={activityLoading ? "読み込み中" : activity?.planLabel || "未設定"} />
               <Info label="LINE" value={lineLinked ? "連携済み" : "未連携"} />
-              <Info label="予約リマインド" value={reservationReminderOn ? "オン" : "オフ"} />
-              <Info label="体重リマインド" value={weightReminderOn ? "オン" : "オフ"} />
+              <Info label="予約リマインド" value={reservationOn ? "オン" : "オフ"} />
+              <Info label="体重リマインド" value={weightOn ? "オン" : "オフ"} />
               <Info
                 label="チケット"
                 value={`${ticketKoma}コマ${ticketExpiryText ? `（${ticketExpiryText}）` : ""}`}
               />
             </section>
             <div className="grid gap-2">
-              <LinkRow href="/member/settings" label="通知とアカウント設定" />
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="flex min-h-12 w-full items-center rounded-2xl bg-[#192A35] px-4 text-left text-sm font-semibold"
+              >
+                通知とアカウント設定
+              </button>
               <LinkRow href="/meal-log" label="食事パーソナル" />
               <LinkRow href="/booking" label="予約ページ" />
               <LinkRow href="/member?classic=1" label="いまのマイページ" />
