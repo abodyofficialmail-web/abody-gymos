@@ -1,0 +1,155 @@
+import { DateTime } from "luxon";
+import { getMemberIdFromCookie } from "../_cookies";
+import { createSupabaseServiceClient } from "@/lib/supabase/admin";
+import { countAttendedVisits } from "@/lib/attendedVisit";
+import { isConsumedCancelNote } from "@/lib/karteConsumedCancel";
+import { PRIMARY_GOAL_OPTIONS } from "@/lib/goalHearing";
+import { membershipPlanLabel, parseMembershipPlan } from "@/lib/memberPlans";
+import { isMemberLabPreview } from "@/lib/memberLabPreview";
+import {
+  buildLabExerciseRecords,
+  buildLabInsight,
+  summarizeLabParts,
+  sumAttendedSessionMinutes,
+  type LabNote,
+} from "@/lib/memberLabActivity";
+
+const TZ = "Asia/Tokyo";
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function positive(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function goalLabel(id: unknown): string | null {
+  const key = String(id ?? "").trim();
+  if (!key) return null;
+  return PRIMARY_GOAL_OPTIONS.find((option) => option.id === key)?.label ?? null;
+}
+
+export async function GET() {
+  try {
+    const memberId = getMemberIdFromCookie();
+    if (!memberId) return json({ error: "未ログイン" }, 401);
+
+    const supabase = createSupabaseServiceClient();
+    let memberQuery = await (supabase as any)
+      .from("members")
+      .select("id, member_code, store_id, membership_plan")
+      .eq("id", memberId)
+      .maybeSingle();
+    if (memberQuery.error && /membership_plan/i.test(String(memberQuery.error.message ?? ""))) {
+      memberQuery = await (supabase as any)
+        .from("members")
+        .select("id, member_code, store_id")
+        .eq("id", memberId)
+        .maybeSingle();
+    }
+    if (memberQuery.error) return json({ error: "会員の取得に失敗しました" }, 500);
+    const member = memberQuery.data as {
+      member_code?: string | null;
+      store_id?: string | null;
+      membership_plan?: string | null;
+    } | null;
+    if (!member || !isMemberLabPreview(member.member_code)) return json({ error: "対象外" }, 404);
+
+    const now = DateTime.now().setZone(TZ);
+    const nowIso = now.toISO() ?? new Date().toISOString();
+    const monthKey = now.toFormat("yyyy-MM");
+    const monthStart = now.startOf("month");
+    const monthEnd = monthStart.plus({ months: 1 });
+
+    const [reservationQuery, noteQuery, storeQuery, hearingQuery] = await Promise.all([
+      (supabase as any)
+        .from("reservations")
+        .select("start_at, end_at, status")
+        .eq("member_id", memberId)
+        .gte("start_at", monthStart.toUTC().toISO() ?? monthStart.toISO())
+        .lt("start_at", monthEnd.toUTC().toISO() ?? monthEnd.toISO()),
+      (supabase as any).from("client_notes").select("date, content, note_kind").eq("member_id", memberId),
+      member.store_id
+        ? (supabase as any).from("stores").select("name").eq("id", member.store_id).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      (supabase as any)
+        .from("goal_hearing_responses")
+        .select(
+          "primary_goal, secondary_goal, tertiary_goal, focus_areas, current_weight_kg, target_weight_kg, current_body_fat_pct, target_body_fat_pct, current_waist_cm, target_waist_cm"
+        )
+        .eq("member_id", memberId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    if (reservationQuery.error) return json({ error: "来店実績の取得に失敗しました" }, 500);
+
+    let notesRaw = (noteQuery.data ?? []) as LabNote[];
+    if (noteQuery.error && /note_kind/i.test(String(noteQuery.error.message ?? ""))) {
+      const retry = await (supabase as any).from("client_notes").select("date, content").eq("member_id", memberId);
+      if (retry.error) return json({ error: "カルテの取得に失敗しました" }, 500);
+      notesRaw = (retry.data ?? []) as LabNote[];
+    } else if (noteQuery.error) {
+      return json({ error: "カルテの取得に失敗しました" }, 500);
+    }
+
+    const notes = notesRaw.filter((note) => !isConsumedCancelNote(note));
+    const reservations = (reservationQuery.data ?? []) as Array<{
+      start_at: string;
+      end_at?: string | null;
+      status?: string | null;
+    }>;
+    const records = buildLabExerciseRecords(notes, monthKey);
+    const visitCount = countAttendedVisits({
+      reservations,
+      notes,
+      monthKey,
+      nowIso,
+    });
+    const hearing = hearingQuery.error ? null : hearingQuery.data;
+    const qualitative = [
+      goalLabel(hearing?.primary_goal),
+      goalLabel(hearing?.secondary_goal),
+      goalLabel(hearing?.tertiary_goal),
+    ].filter((label, index, list): label is string => Boolean(label) && list.indexOf(label) === index);
+    const focusAreas = Array.isArray(hearing?.focus_areas)
+      ? (hearing.focus_areas as unknown[]).map((area) => String(area).trim()).filter(Boolean)
+      : [];
+    const weightCurrent = positive(hearing?.current_weight_kg);
+    const weightTarget = positive(hearing?.target_weight_kg);
+    const fatCurrent = positive(hearing?.current_body_fat_pct);
+    const fatTarget = positive(hearing?.target_body_fat_pct);
+    const waistCurrent = positive(hearing?.current_waist_cm);
+    const waistTarget = positive(hearing?.target_waist_cm);
+
+    return json({
+      monthKey,
+      monthLabel: `${now.month}月`,
+      storeName: storeQuery.error ? null : (storeQuery.data?.name ?? null),
+      planLabel: membershipPlanLabel(parseMembershipPlan(member.membership_plan)),
+      visitCount,
+      totalMinutes: sumAttendedSessionMinutes(reservations, monthKey, nowIso),
+      exerciseCount: records.filter((record) => record.trainedThisMonth).length,
+      personalBestCount: records.filter((record) => record.updatedThisMonth).length,
+      records,
+      parts: summarizeLabParts(notes, nowIso),
+      insight: buildLabInsight(records, visitCount),
+      goals: {
+        qualitative,
+        focusAreas,
+        weight: weightTarget != null ? { current: weightCurrent, target: weightTarget } : null,
+        bodyFat: fatTarget != null ? { current: fatCurrent, target: fatTarget } : null,
+        waist: waistTarget != null ? { current: waistCurrent, target: waistTarget } : null,
+      },
+    });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return json({ error: "集計に失敗しました", detail: message }, 500);
+  }
+}

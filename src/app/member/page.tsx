@@ -5,6 +5,8 @@ import { WeightLogPanel } from "@/components/member/WeightLogPanel";
 import { MemberNutritionTargetReadOnly } from "@/components/karte/MemberNutritionTargetSection";
 import { YearReviewSummary } from "@/components/karte/YearReviewSummary";
 import { isYearReviewKarteContent } from "@/lib/yearReview2027";
+import { MemberLabPage } from "@/components/member/lab/MemberLabPage";
+import { isMemberLabPreview } from "@/lib/memberLabPreview";
 import {
   WeightProgressPanel,
   type WeightProgressPanelData,
@@ -160,6 +162,8 @@ export default function MemberPage() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MemberTab>("reservations");
+  const [labViewReady, setLabViewReady] = useState(false);
+  const [labClassic, setLabClassic] = useState(false);
   const [beforePhotoSetId, setBeforePhotoSetId] = useState<string | null>(null);
   const [selectedReportYm, setSelectedReportYm] = useState<string | null>(null);
 
@@ -218,6 +222,12 @@ export default function MemberPage() {
       }),
     [data?.member.weight_log_enabled]
   );
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setLabClassic(params.get("classic") === "1");
+    setLabViewReady(true);
+  }, []);
 
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
@@ -444,6 +454,36 @@ export default function MemberPage() {
       .finally(() => setChangeBusy(false));
   }, [changeTarget, changeEligibility, changeSelectedDate, data?.member.email]);
 
+  if (data && isMemberLabPreview(data.member.member_code)) {
+    if (!labViewReady) return <div className="min-h-screen bg-[#0E1922]" />;
+    if (!labClassic) {
+      return (
+        <MemberLabPage
+          memberCode={data.member.member_code}
+          memberName={data.member.name}
+          email={data.member.email}
+          lineLinked={Boolean(data.member.line_user_id)}
+          reservationReminderOn={data.member.reservation_reminder_line_enabled !== false}
+          weightReminderOn={data.member.weight_reminder_line_enabled !== false}
+          weightLogEnabled={Boolean(data.member.weight_log_enabled)}
+          ticketKoma={data.member.ticket_koma ?? 0}
+          ticketExpiryText={data.member.ticket_expiry_text ?? null}
+          remainingBookable={data.member.remaining_bookable_koma ?? null}
+          reservations={data.reservations}
+          notes={data.notes}
+          weightProgress={weightProgress}
+          weightProgressLoading={weightProgressLoading}
+          weightProgressError={weightProgressError}
+          bodyPhotos={bodyPhotos}
+          goalPhotos={goalPhotos}
+          nutritionTarget={nutritionTarget}
+          nutritionLoading={nutritionLoading}
+          progressReports={progressReports}
+        />
+      );
+    }
+  }
+
   return (
     <GymShell
       title={title}
@@ -455,6 +495,11 @@ export default function MemberPage() {
       ]}
     >
       <div className="space-y-4">
+        {data && labClassic && isMemberLabPreview(data.member.member_code) ? (
+          <a href="/member" className="block rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-semibold text-teal-900">
+            新しいマイページに戻る
+          </a>
+        ) : null}
         {loading ? <div className="text-sm text-slate-600">読み込み中…</div> : null}
         {err ? <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{err}</div> : null}
         {changeNotice ? (
