@@ -59,6 +59,7 @@ export interface Database {
           bonus_ticket_koma?: number;
           booking_stop_proposed?: boolean;
           weight_reminder_line_enabled?: boolean;
+          lab_visit_goal?: number | null;
           trainer_visibility_pass_status?: string;
           trainer_visibility_stripe_customer_id?: string | null;
           trainer_visibility_stripe_subscription_id?: string | null;
@@ -105,6 +106,7 @@ export interface Database {
           bonus_ticket_koma?: number;
           booking_stop_proposed?: boolean;
           weight_reminder_line_enabled?: boolean;
+          lab_visit_goal?: number | null;
           trainer_visibility_pass_status?: string;
           trainer_visibility_stripe_customer_id?: string | null;
           trainer_visibility_stripe_subscription_id?: string | null;
@@ -151,6 +153,7 @@ export interface Database {
           bonus_ticket_koma?: number;
           booking_stop_proposed?: boolean;
           weight_reminder_line_enabled?: boolean;
+          lab_visit_goal?: number | null;
           trainer_visibility_pass_status?: string;
           trainer_visibility_stripe_customer_id?: string | null;
           trainer_visibility_stripe_subscription_id?: string | null;

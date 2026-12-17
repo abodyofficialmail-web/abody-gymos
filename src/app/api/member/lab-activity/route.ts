@@ -28,6 +28,11 @@ function positive(value: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+function visitGoalOf(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
+}
+
 function goalLabel(id: unknown): string | null {
   const key = String(id ?? "").trim();
   if (!key) return null;
@@ -42,9 +47,16 @@ export async function GET() {
     const supabase = createSupabaseServiceClient();
     let memberQuery = await (supabase as any)
       .from("members")
-      .select("id, member_code, store_id, membership_plan")
+      .select("id, member_code, store_id, membership_plan, lab_visit_goal")
       .eq("id", memberId)
       .maybeSingle();
+    if (memberQuery.error && /lab_visit_goal/i.test(String(memberQuery.error.message ?? ""))) {
+      memberQuery = await (supabase as any)
+        .from("members")
+        .select("id, member_code, store_id, membership_plan")
+        .eq("id", memberId)
+        .maybeSingle();
+    }
     if (memberQuery.error && /membership_plan/i.test(String(memberQuery.error.message ?? ""))) {
       memberQuery = await (supabase as any)
         .from("members")
@@ -57,6 +69,7 @@ export async function GET() {
       member_code?: string | null;
       store_id?: string | null;
       membership_plan?: string | null;
+      lab_visit_goal?: number | null;
     } | null;
     if (!member || !isMemberLabPreview(member.member_code)) return json({ error: "対象外" }, 404);
 
@@ -150,6 +163,8 @@ export async function GET() {
       storeName: storeQuery.error ? null : (storeQuery.data?.name ?? null),
       planLabel: membershipPlanLabel(parseMembershipPlan(member.membership_plan)),
       visitCount,
+      visitGoal: Object.prototype.hasOwnProperty.call(member, "lab_visit_goal") ? visitGoalOf(member.lab_visit_goal) : null,
+      visitGoalAvailable: Object.prototype.hasOwnProperty.call(member, "lab_visit_goal"),
       weekDays,
       totalMinutes: sumAttendedSessionMinutes(reservations, monthKey, nowIso),
       exerciseCount: records.filter((record) => record.trainedThisMonth).length,
@@ -168,5 +183,40 @@ export async function GET() {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return json({ error: "集計に失敗しました", detail: message }, 500);
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const memberId = getMemberIdFromCookie();
+    if (!memberId) return json({ error: "未ログイン" }, 401);
+
+    const body = (await request.json().catch(() => null)) as { visit_goal?: unknown } | null;
+    const raw = body?.visit_goal;
+    const visitGoal = raw === null ? null : visitGoalOf(raw);
+    if (raw !== null && visitGoal == null) return json({ error: "1〜31の整数で入れてください" }, 400);
+
+    const supabase = createSupabaseServiceClient();
+    const memberQuery = await (supabase as any)
+      .from("members")
+      .select("member_code")
+      .eq("id", memberId)
+      .maybeSingle();
+    if (memberQuery.error) return json({ error: "会員の取得に失敗しました" }, 500);
+    const member = memberQuery.data as { member_code?: string | null } | null;
+    if (!member || !isMemberLabPreview(member.member_code)) return json({ error: "対象外" }, 404);
+
+    const updated = await (supabase as any)
+      .from("members")
+      .update({ lab_visit_goal: visitGoal })
+      .eq("id", memberId);
+    if (updated.error && /lab_visit_goal/i.test(String(updated.error.message ?? ""))) {
+      return json({ error: "この端末には残しました。アカウントの列がまだないため、アカウントには保存できていません" }, 503);
+    }
+    if (updated.error) return json({ error: "保存に失敗しました" }, 500);
+    return json({ visitGoal });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return json({ error: "保存に失敗しました", detail: message }, 500);
   }
 }

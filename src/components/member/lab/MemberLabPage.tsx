@@ -49,6 +49,8 @@ type LabActivity = {
   storeName: string | null;
   planLabel: string;
   visitCount: number;
+  visitGoal?: number | null;
+  visitGoalAvailable?: boolean;
   weekDays?: Array<{ label: string; visited: boolean }>;
   totalMinutes: number | null;
   exerciseCount: number;
@@ -82,6 +84,22 @@ function partLabel(part: string) {
 
 function goalStorageKey(memberCode: string) {
   return `abody-lab-visit-goal:${normalizeMemberCode(memberCode)}`;
+}
+
+function readStoredGoal(memberCode: string) {
+  const raw = window.localStorage.getItem(goalStorageKey(memberCode));
+  const n = Number(raw);
+  return raw && Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
+}
+
+async function saveVisitGoal(visitGoal: number | null) {
+  const res = await fetch("/api/member/lab-activity", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ visit_goal: visitGoal }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(json.error ?? "保存に失敗しました");
 }
 
 function dowLabel(dt: DateTime) {
@@ -330,11 +348,10 @@ export function MemberLabPage({
   }, []);
 
   useEffect(() => {
-    const raw = window.localStorage.getItem(goalStorageKey(memberCode));
-    const n = Number(raw);
-    if (raw && Number.isInteger(n) && n >= 1 && n <= 31) {
-      setVisitGoal(n);
-      setGoalInput(String(n));
+    const stored = readStoredGoal(memberCode);
+    if (stored) {
+      setVisitGoal(stored);
+      setGoalInput(String(stored));
     }
   }, [memberCode]);
 
@@ -344,7 +361,30 @@ export function MemberLabPage({
       .then(async (res) => {
         const json = (await res.json().catch(() => ({}))) as LabActivity & { error?: string };
         if (!res.ok) throw new Error(json.error ?? "集計に失敗しました");
-        if (!cancelled) setActivity(json);
+        if (cancelled) return;
+        setActivity(json);
+        if (!json.visitGoalAvailable) return;
+        if (typeof json.visitGoal === "number") {
+          setVisitGoal(json.visitGoal);
+          setGoalInput(String(json.visitGoal));
+          window.localStorage.setItem(goalStorageKey(memberCode), String(json.visitGoal));
+          return;
+        }
+        const stored = readStoredGoal(memberCode);
+        if (!stored) {
+          setVisitGoal(null);
+          setGoalInput("");
+          return;
+        }
+        const saved = await fetch("/api/member/lab-activity", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ visit_goal: stored }),
+        });
+        if (!cancelled && saved.ok) {
+          setVisitGoal(stored);
+          setGoalInput(String(stored));
+        }
       })
       .catch((e: unknown) => {
         if (!cancelled) setActivityError(e instanceof Error ? e.message : "集計に失敗しました");
@@ -355,7 +395,7 @@ export function MemberLabPage({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [memberCode]);
 
   const upcoming = useMemo(() => {
     const now = DateTime.now().setZone(TZ);
@@ -384,14 +424,20 @@ export function MemberLabPage({
     }
     window.localStorage.setItem(goalStorageKey(memberCode), String(n));
     setVisitGoal(n);
-    setGoalMessage("この端末に保存しました");
+    setGoalMessage("保存しています");
+    void saveVisitGoal(n)
+      .then(() => setGoalMessage("アカウントに保存しました"))
+      .catch((e: unknown) => setGoalMessage(e instanceof Error ? e.message : "保存に失敗しました"));
   };
 
   const clearGoal = () => {
     window.localStorage.removeItem(goalStorageKey(memberCode));
     setVisitGoal(null);
     setGoalInput("");
-    setGoalMessage("目標を外しました");
+    setGoalMessage("外しています");
+    void saveVisitGoal(null)
+      .then(() => setGoalMessage("目標を外しました"))
+      .catch((e: unknown) => setGoalMessage(e instanceof Error ? e.message : "保存に失敗しました"));
   };
 
   const logout = async () => {
@@ -514,7 +560,7 @@ export function MemberLabPage({
                     ) : null}
                   </div>
                   <p className="mt-2 text-[11px] leading-relaxed text-[#91A6B0]">
-                    いまは、この端末に保存します。{goalMessage ?? ""}
+                    アカウントに残ります。契約の上限とは別です。{goalMessage ?? ""}
                   </p>
                 </div>
               ) : null}
