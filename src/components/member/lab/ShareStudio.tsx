@@ -18,7 +18,7 @@ export type ShareDraft = {
   totalMinutes?: number | null;
   personalBestCount?: number;
   monthLabel?: string;
-  topLine?: string;
+  topLine?: string | null;
   weightText?: string | null;
   beforeUrl?: string | null;
   afterUrl?: string | null;
