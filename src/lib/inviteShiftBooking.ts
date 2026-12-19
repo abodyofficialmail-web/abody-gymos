@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { inviteSlotCapacity } from "@/lib/bookingStoreCapacity";
+import { inviteSlotCapacity, isInviteSlotAvailable } from "@/lib/bookingStoreCapacity";
 import { getAppUrl } from "@/lib/constants";
 import { lineMessageWithReservationDetails } from "@/lib/lineReservationMessage";
 import {
@@ -79,6 +79,7 @@ export type InviteContext = {
   shift_date: string;
   start_local: string;
   end_local: string;
+  booking_visibility: string | null;
   slot_minutes: number;
   expires_at: string;
 };
@@ -223,13 +224,14 @@ export function generateInviteSlots(params: {
   return out;
 }
 
-async function overlappingBookedCount(
+async function overlappingBookingCounts(
   supabase: SupabaseClient,
   storeId: string,
+  trainerId: string | null,
   startAt: string,
   endAt: string
-): Promise<number> {
-  const run = async (onlyBlocking: boolean) => {
+): Promise<{ total: number; trainer: number }> {
+  const run = async (onlyBlocking: boolean, onlyTrainer: boolean) => {
     let q = supabase
       .from("reservations")
       .select("id", { count: "exact", head: true })
@@ -238,13 +240,19 @@ async function overlappingBookedCount(
       .gt("end_at", startAt)
       .neq("status", "cancelled");
     if (onlyBlocking) q = q.eq("blocks_capacity", true);
+    if (onlyTrainer && trainerId) q = q.eq("trainer_id", trainerId);
     return q;
   };
-  const primary = await run(true);
-  if (!primary.error) return primary.count ?? 0;
-  const fallback = await run(false);
-  if (fallback.error) throw fallback.error;
-  return fallback.count ?? 0;
+  const countOf = async (onlyTrainer: boolean): Promise<number> => {
+    const primary = await run(true, onlyTrainer);
+    if (!primary.error) return primary.count ?? 0;
+    const fallback = await run(false, onlyTrainer);
+    if (fallback.error) throw fallback.error;
+    return fallback.count ?? 0;
+  };
+  const total = await countOf(false);
+  const trainer = trainerId ? await countOf(true) : 0;
+  return { total, trainer };
 }
 
 export async function loadInviteContext(
@@ -260,11 +268,23 @@ export async function loadInviteContext(
       .select("id, member_code, name, display_name, is_active, membership_status, line_user_id, line_channel_key")
       .eq("id", signed.member_id)
       .maybeSingle(),
-    supabase
-      .from("trainer_shifts")
-      .select("id, trainer_id, store_id, shift_date, start_local, end_local, status")
-      .eq("id", signed.shift_id)
-      .maybeSingle(),
+    (async () => {
+      const withVisibility = await supabase
+        .from("trainer_shifts")
+        .select(
+          "id, trainer_id, store_id, shift_date, start_local, end_local, status, booking_visibility"
+        )
+        .eq("id", signed.shift_id)
+        .maybeSingle();
+      if (!withVisibility.error || !isMissingBookingVisibilityColumn(withVisibility.error)) {
+        return withVisibility;
+      }
+      return supabase
+        .from("trainer_shifts")
+        .select("id, trainer_id, store_id, shift_date, start_local, end_local, status")
+        .eq("id", signed.shift_id)
+        .maybeSingle();
+    })(),
   ]);
 
   if (!member || !canBookOrLogin({ membershipStatus: member.membership_status, isActive: member.is_active })) {
@@ -295,6 +315,10 @@ export async function loadInviteContext(
       shift_date: String(shift.shift_date).slice(0, 10),
       start_local: toHHMMSS(String(shift.start_local)),
       end_local: toHHMMSS(String(shift.end_local)),
+      booking_visibility:
+        "booking_visibility" in shift
+          ? ((shift as { booking_visibility?: string | null }).booking_visibility ?? null)
+          : null,
       slot_minutes: Number(signed.slot_minutes) === 60 ? 60 : 30,
       expires_at: new Date(signed.exp).toISOString(),
     },
@@ -351,14 +375,30 @@ export async function listOpenInviteSlots(
   const open: InviteSlot[] = [];
   for (const slot of candidates) {
     if (overlapsBreak(slot.start_at, slot.end_at, breaks)) continue;
-    const booked = await overlappingBookedCount(supabase, ctx.store_id, slot.start_at, slot.end_at);
+    const booked = await overlappingBookingCounts(
+      supabase,
+      ctx.store_id,
+      ctx.trainer_id,
+      slot.start_at,
+      slot.end_at
+    );
     const capacity = inviteSlotCapacity({
       storeName: ctx.store_name,
       shiftDate: ctx.shift_date,
       startAt: slot.start_at,
       endAt: slot.end_at,
+      bookingVisibility: ctx.booking_visibility,
     });
-    if (booked >= capacity) continue;
+    if (
+      !isInviteSlotAvailable({
+        bookingVisibility: ctx.booking_visibility,
+        totalBooked: booked.total,
+        trainerBooked: booked.trainer,
+        capacity,
+      })
+    ) {
+      continue;
+    }
     const { count, error } = await supabase
       .from("reservations")
       .select("id", { count: "exact", head: true })
@@ -416,14 +456,28 @@ export async function bookInviteSlot(
     return { ok: false, status: 409, error: "この時間は案内対象外です" };
   }
 
-  const booked = await overlappingBookedCount(supabase, ctx.store_id, startAt, endAt);
+  const booked = await overlappingBookingCounts(
+    supabase,
+    ctx.store_id,
+    ctx.trainer_id,
+    startAt,
+    endAt
+  );
   const capacity = inviteSlotCapacity({
     storeName: ctx.store_name,
     shiftDate: ctx.shift_date,
     startAt,
     endAt,
+    bookingVisibility: ctx.booking_visibility,
   });
-  if (booked >= capacity) {
+  if (
+    !isInviteSlotAvailable({
+      bookingVisibility: ctx.booking_visibility,
+      totalBooked: booked.total,
+      trainerBooked: booked.trainer,
+      capacity,
+    })
+  ) {
     return { ok: false, status: 409, error: "この時間は埋まりました。別の枠を選んでください" };
   }
 

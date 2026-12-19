@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   defaultOpenSlotIntro,
+  expandSlotStarts,
   inviteExclusionReason,
   normalizeMemberCodes,
+  normalizeSlotStarts,
   openSlotInviteBodySchema,
   renderOpenSlotIntro,
   selectLowBookingRecipients,
@@ -31,6 +33,39 @@ describe("openSlotInviteBodySchema", () => {
         idempotency_key: "2026-12-19-shinjuku-open",
       }).success,
       true
+    );
+  });
+
+  it("accepts slot_starts and an invite-only shift", () => {
+    const parsed = openSlotInviteBodySchema.parse({
+      store_name: "新宿",
+      date: "2026-12-20",
+      slot_starts: ["15:00", "15:30", "16:00", "16:30", "17:00", "17:30"],
+      invite_shift: { trainer_name: "だいき", start: "15:00", end: "18:00" },
+    });
+    assert.equal(parsed.invite_shift?.trainer_name, "だいき");
+    assert.deepEqual(parsed.slot_starts?.length, 6);
+  });
+
+  it("rejects slot_starts outside the invite shift and non-half-hour starts", () => {
+    assert.equal(
+      openSlotInviteBodySchema.safeParse({
+        store_name: "新宿",
+        slot_starts: ["14:30"],
+        invite_shift: { trainer_name: "だいき", start: "15:00", end: "18:00" },
+      }).success,
+      false
+    );
+    assert.equal(
+      openSlotInviteBodySchema.safeParse({ store_name: "新宿", slot_starts: ["15:15"] }).success,
+      false
+    );
+    assert.equal(
+      openSlotInviteBodySchema.safeParse({
+        store_name: "新宿",
+        invite_shift: { trainer_name: "だいき", start: "18:00", end: "15:00" },
+      }).success,
+      false
     );
   });
 
@@ -163,5 +198,23 @@ describe("normalizeMemberCodes", () => {
       "SHI002",
     ]);
     assert.deepEqual(normalizeMemberCodes(undefined), []);
+  });
+});
+
+describe("slot starts helpers", () => {
+  it("expands an invite shift into half-hour starts", () => {
+    assert.deepEqual(expandSlotStarts("15:00", "18:00"), [
+      "15:00",
+      "15:30",
+      "16:00",
+      "16:30",
+      "17:00",
+      "17:30",
+    ]);
+  });
+
+  it("dedupes and sorts slot starts", () => {
+    assert.deepEqual(normalizeSlotStarts(["11:00", "09:00", "11:00"]), ["09:00", "11:00"]);
+    assert.deepEqual(normalizeSlotStarts(undefined), []);
   });
 });
