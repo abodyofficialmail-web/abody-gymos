@@ -1,17 +1,11 @@
-import { DateTime } from "luxon";
 import { z } from "zod";
-import { GET as getAvailableSlots } from "@/app/api/booking-v2/available-slots/route";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
+import { pushInviteShiftLine } from "@/lib/inviteShiftBooking";
 import {
-  buildInviteShiftLineMessages,
-  filterInviteSlotsByStarts,
-  listOpenInviteSlots,
-  loadInviteContext,
-  pushInviteShiftLine,
-  signInviteShiftQuery,
-} from "@/lib/inviteShiftBooking";
-
-const TZ = "Asia/Tokyo";
+  buildMemberOpenSlotInvite,
+  hhmmJst,
+  resolveOpenSlotShift,
+} from "@/lib/todayOpenSlotInvite";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -42,35 +36,11 @@ const bodySchema = z.object({
     .min(1),
 });
 
-function toMinutes(t: string): number {
-  const m = /^(\d{1,2}):(\d{2})/.exec(String(t ?? "").trim());
-  if (!m) return NaN;
-  return Number(m[1]) * 60 + Number(m[2]);
-}
-
-function hhmm(iso: string): string {
-  return DateTime.fromISO(iso).setZone(TZ).toFormat("HH:mm");
-}
-
-async function openStarts(storeId: string, date: string): Promise<string[]> {
-  const req = new Request(
-    `http://open-slots.internal/api/booking-v2/available-slots?store_id=${encodeURIComponent(storeId)}&date=${encodeURIComponent(date)}&ignore_cutoff=1`
-  );
-  const res = await getAvailableSlots(req);
-  const body = await res.json().catch(() => null);
-  if (!res.ok || !Array.isArray(body)) return [];
-  const now = DateTime.now().setZone(TZ);
-  const starts = (body as Array<{ start_at?: string }>)
-    .map((slot) => String(slot.start_at ?? ""))
-    .filter(Boolean)
-    .filter((iso) => {
-      const start = DateTime.fromISO(iso).setZone(TZ);
-      return start.isValid && start > now.plus({ minutes: 60 });
-    })
-    .map(hhmm);
-  return [...new Set(starts)].sort();
-}
-
+/**
+ * その日の空き枠を複数カードのカルーセルで案内する（既存運用 API）。
+ * 空き枠・シフト解決とメッセージ組み立ては todayOpenSlotInvite に共通化済み。
+ * Muse からは /api/muse/open-slot-invites を使う（低来店抽出・dry_run・文面指定付き）。
+ */
 export async function POST(req: Request) {
   try {
     if (!mustAuth(req)) return json({ error: "unauthorized" }, 401);
@@ -79,7 +49,6 @@ export async function POST(req: Request) {
 
     const supabase = createSupabaseServiceClient();
     const { date, dry_run: dryRun } = parsed.data;
-    const dateLabel = DateTime.fromISO(date, { zone: TZ }).setLocale("ja").toFormat("M月d日（ccc）");
     const results: Array<Record<string, unknown>> = [];
 
     for (const group of parsed.data.groups) {
@@ -94,44 +63,17 @@ export async function POST(req: Request) {
         continue;
       }
 
-      const starts = await openStarts(store.id, date);
-      if (starts.length === 0) {
-        results.push({ store_name: storeName, ok: false, error: "no_open_slots", slots: [] });
+      const resolved = await resolveOpenSlotShift({ supabase, store, date });
+      if (!resolved.ok) {
+        results.push({
+          store_name: storeName,
+          ok: false,
+          error: resolved.error,
+          slots: resolved.openStarts,
+        });
         continue;
       }
-
-      const { data: shiftRows, error: shiftErr } = await supabase
-        .from("trainer_shifts")
-        .select("id, trainer_id, start_local, end_local, status, is_break")
-        .eq("store_id", store.id)
-        .eq("shift_date", date)
-        .neq("status", "draft");
-      if (shiftErr) {
-        results.push({ store_name: storeName, ok: false, error: shiftErr.message });
-        continue;
-      }
-      const shifts = (shiftRows ?? []).filter((row) => row.is_break !== true);
-      const wanted = starts.map(toMinutes);
-      const ranked = shifts
-        .map((row) => {
-          const a = toMinutes(String(row.start_local));
-          const b = toMinutes(String(row.end_local));
-          const covered = wanted.filter((m) => m >= a && m + 30 <= b).length;
-          return { row, covered, span: b - a };
-        })
-        .filter((item) => item.covered > 0)
-        .sort((a, b) => b.covered - a.covered || b.span - a.span);
-      const shift = ranked[0]?.row;
-      if (!shift) {
-        results.push({ store_name: storeName, ok: false, error: "shift_not_found", slots: starts });
-        continue;
-      }
-
-      const { data: trainer } = shift.trainer_id
-        ? await supabase.from("trainers").select("display_name").eq("id", shift.trainer_id).maybeSingle()
-        : { data: null };
-      const endMin = Math.max(...wanted) + 30;
-      const expiresAt = DateTime.fromISO(date, { zone: TZ }).startOf("day").plus({ minutes: endMin });
+      const ctx = resolved.ctx;
 
       for (const rawCode of group.member_codes) {
         const code = rawCode.trim().toUpperCase();
@@ -144,54 +86,31 @@ export async function POST(req: Request) {
           results.push({ store_name: storeName, member_code: code, ok: false, error: memberErr?.message ?? "member_not_found" });
           continue;
         }
-        const signed = signInviteShiftQuery({
-          memberId: member.id,
-          shiftId: shift.id,
-          slotMinutes: 30,
-          expiresAtMs: expiresAt.toMillis(),
-        });
-        if (!signed) {
-          results.push({ store_name: storeName, member_code: code, ok: false, error: "sign_secret_missing" });
-          continue;
-        }
-        const loaded = await loadInviteContext(supabase, signed);
-        if (!loaded.ok) {
-          results.push({ store_name: storeName, member_code: code, ok: false, error: loaded.error });
-          continue;
-        }
-        const slots = filterInviteSlotsByStarts(await listOpenInviteSlots(supabase, loaded.ctx), starts);
         const name = String(member.display_name ?? member.name ?? "");
-        if (slots.length === 0) {
+        const built = await buildMemberOpenSlotInvite({
+          supabase,
+          ctx,
+          memberId: member.id,
+          introForSlots: (slots) => {
+            const timeLines = slots.map((slot) => slot.time_label).join("\n");
+            return `お世話になっております。\nAbodyです。\n\n本日${ctx.dateLabel}、${storeName}店に空きがあります。\n\n${timeLines}\n\nカードは${storeName}店の枠です。横にスライドして、「この枠で予約する」からお取りください。\n先着順です。`;
+          },
+          altTextForSlots: (slots) =>
+            `本日 ${storeName}店の空き ${slots.map((slot) => hhmmJst(slot.start_at)).join(" / ")}`,
+        });
+        if (!built.ok) {
           results.push({
             store_name: storeName,
             member_code: code,
             name,
             ok: false,
-            error: "no_slots_for_member",
-            trainer: trainer?.display_name ?? null,
+            error: built.error,
+            trainer: ctx.trainerName,
+            slots: built.slots.map((slot) => slot.time_label),
           });
           continue;
         }
-        const timeLines = slots.map((slot) => slot.time_label).join("\n");
-        const intro = `お世話になっております。
-Abodyです。
-
-本日${dateLabel}、${storeName}店に空きがあります。
-
-${timeLines}
-
-カードは${storeName}店の枠です。横にスライドして、「この枠で予約する」からお取りください。
-先着順です。`;
-        const messages = buildInviteShiftLineMessages({
-          storeName,
-          query: signed,
-          slotMinutes: 30,
-          slots,
-          dateLabel,
-          timeRangeLabel: slots.map((slot) => hhmm(slot.start_at)).join(" / "),
-          intro,
-          altText: `本日 ${storeName}店の空き ${slots.map((slot) => hhmm(slot.start_at)).join(" / ")}`,
-        });
+        const slots = built.slots;
         if (!member.line_user_id) {
           results.push({ store_name: storeName, member_code: code, name, ok: false, error: "no_line_user_id", slots: slots.map((slot) => slot.time_label) });
           continue;
@@ -203,7 +122,7 @@ ${timeLines}
             name,
             ok: true,
             dry_run: true,
-            trainer: trainer?.display_name ?? null,
+            trainer: ctx.trainerName,
             slots: slots.map((slot) => slot.time_label),
           });
           continue;
@@ -213,7 +132,7 @@ ${timeLines}
           memberCode: member.member_code,
           lineChannelKey: member.line_channel_key,
           storeName,
-          messages,
+          messages: built.messages,
         });
         results.push({
           store_name: storeName,
@@ -222,7 +141,7 @@ ${timeLines}
           ok: sent.ok,
           status: sent.status,
           error: sent.ok ? undefined : sent.error ?? sent.body?.slice(0, 180),
-          trainer: trainer?.display_name ?? null,
+          trainer: ctx.trainerName,
           slots: slots.map((slot) => slot.time_label),
         });
       }
