@@ -218,3 +218,25 @@ describe("slot starts helpers", () => {
     assert.deepEqual(normalizeSlotStarts(undefined), []);
   });
 });
+
+describe("slot_labels", () => {
+  it("accepts per-slot card labels within slot_starts", () => {
+    const parsed = openSlotInviteBodySchema.parse({
+      store_name: "新宿",
+      slot_starts: ["15:00", "16:00"],
+      slot_labels: { "15:00": "トレーニング", "16:00": "ピラティスかストレッチ" },
+    });
+    assert.equal(parsed.slot_labels?.["16:00"], "ピラティスかストレッチ");
+  });
+
+  it("rejects labels for starts not in slot_starts", () => {
+    assert.equal(
+      openSlotInviteBodySchema.safeParse({
+        store_name: "新宿",
+        slot_starts: ["15:00"],
+        slot_labels: { "16:00": "ピラティスかストレッチ" },
+      }).success,
+      false
+    );
+  });
+});

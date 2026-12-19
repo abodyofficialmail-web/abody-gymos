@@ -200,9 +200,37 @@ export async function POST(req: Request) {
       isToday: date === today,
     });
 
+    // dry_run + idempotency_key 指定時は、送信せずに既存の送信ログだけ確認できる
+    // （送信が途中で止まった場合に、届いたかどうかを確かめるため）
+    let existingSends: Array<Record<string, unknown>> | null = null;
+    if (body.dry_run && body.idempotency_key) {
+      const keys = recipients.map((r) => `${body.idempotency_key}:${r.member_code}`);
+      const { data: logRows } = await (supabase as any)
+        .from("muse_line_message_logs")
+        .select("idempotency_key, member_code, status, sent_at, error")
+        .in("idempotency_key", keys);
+      const byKey = new Map(
+        ((logRows ?? []) as Array<Record<string, unknown>>).map((row) => [
+          String(row.idempotency_key),
+          row,
+        ])
+      );
+      existingSends = recipients.map((r) => {
+        const row = byKey.get(`${body.idempotency_key}:${r.member_code}`);
+        return {
+          member_code: r.member_code,
+          name: r.name,
+          status: row ? String(row.status) : "not_sent",
+          sent_at: row?.sent_at ?? null,
+          error: row?.error ?? null,
+        };
+      });
+    }
+
     const base = {
       ok: true,
       dry_run: body.dry_run,
+      existing_sends: existingSends,
       store_name: storeName,
       date,
       date_label: ctx.dateLabel,
@@ -212,6 +240,7 @@ export async function POST(req: Request) {
         start,
         end: addMinutesHhmm(start, 30),
         label: `${start}〜${addMinutesHhmm(start, 30)}`,
+        slot_label: body.slot_labels?.[start] ?? null,
       })),
       uncovered_open_starts: ctx.uncoveredStarts,
       requested_slot_starts: body.slot_starts ?? null,
@@ -281,6 +310,7 @@ export async function POST(req: Request) {
             slotStarts: slots.map((s) => hhmmJst(s.start_at)),
             isToday: date === today,
           }),
+        slotLabels: body.slot_labels,
         altTextForSlots: (slots) =>
           `${date === today ? "本日" : ctx.dateLabel} ${storeName}店の空き ${slots
             .map((s) => hhmmJst(s.start_at))
@@ -411,6 +441,7 @@ export async function POST(req: Request) {
         start,
         end: addMinutesHhmm(start, 30),
         label: `${start}〜${addMinutesHhmm(start, 30)}`,
+        slot_label: body.slot_labels?.[start] ?? null,
       })),
       uncovered_open_starts: ctx.uncoveredStarts,
       invite_shift: inviteShiftInfo

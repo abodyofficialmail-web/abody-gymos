@@ -122,10 +122,12 @@ Muse から予約・会員データの読み取りと、承認済み LINE 連絡
 | `member_codes` | 明示指定すると低来店抽出の代わりにこの会員だけが対象（店舗・在籍・LINE連携は検証する） |
 | `exclude_member_codes` | 対象から外す会員番号 |
 | `slot_starts` | カードに載せる開始時刻（`HH:00` / `HH:30`）を明示指定する。省略時はその日の空き枠すべて |
+| `slot_labels` | 開始時刻ごとのカード表示ラベル（例: `{"16:00": "ピラティスかストレッチ"}`）。`slot_starts` 指定時はその範囲内のみ |
 | `invite_shift` | `{trainer_name, start, end}`。通常の予約画面に出ない招待限定シフト（`booking_visibility=invite`）を実送信時に作成・更新し、案内した会員だけが予約できる追加枠にする。`dry_run` ではシフトを作らない |
 | `intro` | カスタム本文。`{store_name}` `{date_label}` `{slots}`（`14:30 / 16:30`）`{slot_count}` が使える。省略時は実際の時刻入りの既定文 |
 | `dry_run` | 既定 `true`（送信しない）。`false` で実送信 |
 | `idempotency_key` | 実送信時必須。会員ごとに `${key}:${member_code}` で冪等ログを取り、二度送らない |
+| `idempotency_key`（dry_run時） | 指定すると送信せず、既存送信ログを `existing_sends` で返す（送信が途中で止まった場合の確認用） |
 | `limit` | 宛先上限（既定 50、最大 100）。超過分は `skipped` に `over_limit` で入る |
 
 dry_run レスポンス: 店舗・日付・担当トレーナー、空き開始時刻 `open_starts`、案内に載る枠 `slots`、
