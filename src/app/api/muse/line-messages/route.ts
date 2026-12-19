@@ -4,7 +4,9 @@ import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { isMuseLineSendEnabled, requireMuseAuth } from "@/lib/museApiAuth";
 import { museJson } from "@/lib/museApi";
 import { fetchMemberForLine } from "@/lib/fetchMemberForLine";
-import { pushLineTextForMember } from "@/lib/lineMessagingPush";
+import { pushLineTextAsChunks, pushLineTextForMember } from "@/lib/lineMessagingPush";
+import { trialLineUserId } from "@/lib/trialBookingInbox";
+import { getTrialLineChannelConfigs, trialChannelKeyFromNotes } from "@/lib/lineTrialChannel";
 import { normalizeLineChannelKey } from "@/lib/lineChannel";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +15,7 @@ const bodySchema = z
   .object({
     member_id: z.string().uuid().optional(),
     member_code: z.string().trim().min(1).max(64).optional(),
+    reservation_id: z.string().uuid().optional(),
     text: z.string().min(1).max(4800),
     idempotency_key: z
       .string()
@@ -22,8 +25,8 @@ const bodySchema = z
       .regex(/^[A-Za-z0-9._:-]+$/, "idempotency_key に使える文字は英数字と . _ : - です"),
     purpose: z.string().trim().max(100).optional(),
   })
-  .refine((x) => Boolean(x.member_id || x.member_code), {
-    message: "member_id または member_code が必要です",
+  .refine((x) => Boolean(x.member_id || x.member_code || x.reservation_id), {
+    message: "member_id、member_code、reservation_id のいずれかが必要です",
   })
   .refine((x) => x.text.trim().length > 0, { message: "text が空です" });
 
@@ -60,11 +63,106 @@ export async function POST(req: Request) {
       400
     );
   }
-  const { member_id, member_code, text, idempotency_key, purpose } = parsed.data;
+  const { member_id, member_code, reservation_id, text, idempotency_key, purpose } = parsed.data;
   const textHash = createHash("sha256").update(text, "utf8").digest("hex");
 
   try {
     const supabase = createSupabaseServiceClient();
+
+    // 体験ゲスト宛て：会員レコードが無いため、予約 notes の LINE 宛先へ送る
+    if (reservation_id && !member_id && !member_code) {
+      const { data: reservation, error: rErr } = await supabase
+        .from("reservations")
+        .select("id, member_id, guest_name, notes, status, store_id")
+        .eq("id", reservation_id)
+        .maybeSingle();
+      if (rErr) throw rErr;
+      if (!reservation) return museJson({ ok: false, error: "reservation_not_found" }, 404);
+      if (reservation.status === "cancelled") {
+        return museJson({ ok: false, error: "reservation_cancelled" }, 422);
+      }
+      const notes = String(reservation.notes ?? "");
+      const lineUserId = trialLineUserId(notes);
+      if (!lineUserId) return museJson({ ok: false, error: "no_line_user_id" }, 422);
+      const channelKey = trialChannelKeyFromNotes(notes);
+      let channel = getTrialLineChannelConfigs().find((c) => c.key === channelKey);
+      if (!channel && reservation.store_id) {
+        const { data: store } = await supabase
+          .from("stores")
+          .select("name")
+          .eq("id", reservation.store_id)
+          .maybeSingle();
+        channel = getTrialLineChannelConfigs().find((c) => c.storeName === store?.name);
+      }
+      if (!channel?.token) return museJson({ ok: false, error: "trial_channel_not_configured" }, 422);
+
+      const logs = (supabase as any).from("muse_line_message_logs");
+      const { data: inserted, error: insertErr } = await logs
+        .insert({
+          idempotency_key,
+          member_id: null,
+          member_code: null,
+          purpose: purpose ?? "trial_reservation",
+          text_hash: textHash,
+          text_length: text.length,
+          status: "pending",
+        })
+        .select("id, member_id, member_code, text_hash, status, channel_key, error, sent_at, created_at")
+        .maybeSingle();
+      if (insertErr) {
+        const isDuplicate =
+          insertErr.code === "23505" || /duplicate|unique/i.test(String(insertErr.message));
+        if (!isDuplicate) {
+          console.error("[muse-api] line log insert failed", insertErr);
+          return museJson({ ok: false, error: "log_insert_failed" }, 500);
+        }
+        const { data: existing, error: fetchErr } = await logs
+          .select("id, member_id, member_code, text_hash, status, channel_key, error, sent_at, created_at")
+          .eq("idempotency_key", idempotency_key)
+          .maybeSingle();
+        if (fetchErr || !existing) {
+          return museJson({ ok: false, error: "idempotency_lookup_failed" }, 500);
+        }
+        const prev = existing as LogRow;
+        if (prev.text_hash !== textHash) {
+          return museJson({ ok: false, error: "idempotency_conflict" }, 409);
+        }
+        return museJson({
+          ok: prev.status === "sent",
+          duplicate: true,
+          status: prev.status,
+          reservation_id,
+          channel_key: prev.channel_key,
+          sent_at: prev.sent_at,
+          error: prev.status === "failed" ? prev.error : undefined,
+        });
+      }
+
+      const result = await pushLineTextAsChunks(channel.token, lineUserId, text);
+      const sentAt = result.ok ? new Date().toISOString() : null;
+      await logs
+        .update({
+          status: result.ok ? "sent" : "failed",
+          channel_key: channel.key,
+          error: result.ok ? null : String(result.body ?? `line_status_${result.status ?? "unknown"}`).slice(0, 500),
+          sent_at: sentAt,
+        })
+        .eq("id", (inserted as LogRow).id);
+      if (!result.ok) {
+        return museJson(
+          { ok: false, duplicate: false, status: "failed", reservation_id, channel_key: channel.key, error: "line_push_failed", line_status: result.status ?? null },
+          502
+        );
+      }
+      return museJson({
+        ok: true,
+        duplicate: false,
+        status: "sent",
+        reservation_id,
+        channel_key: channel.key,
+        sent_at: sentAt,
+      });
+    }
 
     // 会員の特定（member_code 指定時は id に解決してから既存ヘルパーで取得）
     let memberId = member_id ?? null;

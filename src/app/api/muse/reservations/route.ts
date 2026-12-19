@@ -1,6 +1,7 @@
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { requireMuseAuth } from "@/lib/museApiAuth";
 import { museJson, parseMuseDateRange, parseMusePagination } from "@/lib/museApi";
+import { trialLineUserId } from "@/lib/trialBookingInbox";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +55,7 @@ export async function GET(req: Request) {
     let query = supabase
       .from("reservations")
       .select(
-        "id, store_id, member_id, trainer_id, start_at, end_at, session_type, status, guest_name, created_at",
+        "id, store_id, member_id, trainer_id, start_at, end_at, session_type, status, guest_name, notes, created_at",
         { count: "exact" }
       )
       .gte("start_at", range.fromIso)
@@ -121,7 +122,7 @@ export async function GET(req: Request) {
           member_code: member?.member_code ?? null,
           member_name: member?.name ?? null,
           guest_name: r.guest_name ?? null,
-          has_line: member?.has_line ?? false,
+          has_line: member?.has_line ?? Boolean(trialLineUserId(r.notes)),
           trainer_id: r.trainer_id,
           trainer_name: r.trainer_id ? trainerNameById.get(r.trainer_id) ?? null : null,
           created_at: r.created_at,
