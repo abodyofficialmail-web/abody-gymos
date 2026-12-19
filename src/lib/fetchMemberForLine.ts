@@ -9,6 +9,8 @@ export type MemberLineFields = {
   is_active: boolean | null;
   name?: string | null;
   email?: string | null;
+  membership_status?: string | null;
+  store_id?: string | null;
 };
 
 function normalizeChannelKey(raw: unknown): LineChannelKey | null {
@@ -36,6 +38,8 @@ export async function fetchMemberForLine(
         is_active: (m.is_active as boolean) ?? null,
         name: (m.name as string) ?? null,
         email: (m.email as string) ?? null,
+        membership_status: (m.membership_status as string) ?? null,
+        store_id: (m.store_id as string) ?? null,
       },
       error: null,
     };
@@ -55,6 +59,8 @@ export async function fetchMemberForLine(
         is_active: (m.is_active as boolean) ?? null,
         name: (m.name as string) ?? null,
         email: (m.email as string) ?? null,
+        membership_status: (m.membership_status as string) ?? null,
+        store_id: (m.store_id as string) ?? null,
       },
       error: null,
     };
