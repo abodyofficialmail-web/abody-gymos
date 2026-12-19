@@ -3,6 +3,7 @@ import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { isMuseLineSendEnabled, requireMuseAuth } from "@/lib/museApiAuth";
 import { museJson, todayJst } from "@/lib/museApi";
 import {
+  inviteExclusionReason,
   normalizeMemberCode,
   normalizeMemberCodes,
   openSlotInviteBodySchema,
@@ -113,8 +114,9 @@ export async function POST(req: Request) {
           skipped.push({ member_code: code, name: null, count: null, reason: "not_found" });
           continue;
         }
-        if (excluded.has(code)) {
-          skipped.push({ member_code: code, name, count: null, reason: "excluded" });
+        const reason = inviteExclusionReason(code, excluded, "explicit");
+        if (reason) {
+          skipped.push({ member_code: code, name, count: null, reason });
           continue;
         }
         if (row.store_id !== store.id) {

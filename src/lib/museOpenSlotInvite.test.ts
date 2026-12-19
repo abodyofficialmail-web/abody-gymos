@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   defaultOpenSlotIntro,
+  inviteExclusionReason,
   normalizeMemberCodes,
   openSlotInviteBodySchema,
   renderOpenSlotIntro,
@@ -70,6 +71,36 @@ describe("selectLowBookingRecipients", () => {
     { memberCode: "SHI005", name: "E", count: 5, hasLine: true },
     { memberCode: "SHI006", name: "F", count: 9, hasLine: true },
   ];
+
+  it("skips trainer and test accounts without consuming the automatic limit", () => {
+    const r = selectLowBookingRecipients([
+      { ...candidates[0], memberCode: " yut001 " },
+      { ...candidates[0], memberCode: "EBI020" },
+      candidates[0],
+    ], { lowBookingMax: 4, excludeCodes: [], limit: 1 });
+    assert.deepEqual(r.recipients, [candidates[0]]);
+    assert.deepEqual(r.skipped.map((x) => [x.member_code, x.reason]), [
+      [" yut001 ", "trainer_account"],
+      ["EBI020", "test_account"],
+    ]);
+  });
+
+  it("reports special accounts above threshold and preserves explicit exclusions", () => {
+    const r = selectLowBookingRecipients([
+      { ...candidates[5], memberCode: "YUT001" },
+      { ...candidates[5], memberCode: "EBI020" },
+      candidates[5],
+    ], { lowBookingMax: 4, excludeCodes: ["ebi020"], limit: 50 });
+    assert.equal(r.overThresholdCount, 3);
+    assert.deepEqual(r.skipped.map((x) => x.reason), ["trainer_account", "excluded"]);
+  });
+
+  it("allows explicitly requested accounts unless excluded by the caller", () => {
+    for (const code of ["YUT001", "EBI020"]) {
+      assert.equal(inviteExclusionReason(code, new Set(), "explicit"), null);
+      assert.equal(inviteExclusionReason(code, new Set([code]), "explicit"), "excluded");
+    }
+  });
 
   it("filters by threshold, LINE, and exclusions", () => {
     const r = selectLowBookingRecipients(candidates, {
