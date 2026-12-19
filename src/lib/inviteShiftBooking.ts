@@ -60,6 +60,8 @@ export type InviteSlot = {
   end_at: string;
   date_label: string;
   time_label: string;
+  /** カードに表示する任意ラベル（例: トレーニング / ピラティスかストレッチ） */
+  label?: string;
 };
 
 export type InviteQuery = { s: string; sig: string };
@@ -545,7 +547,14 @@ export async function bookInviteSlot(
   return { ok: true, reservation };
 }
 
-function slotBubble(params: { storeName: string; slot: InviteSlot; bookingUrl: string; minutes: number }) {
+function slotBubble(params: {
+  storeName: string;
+  slot: InviteSlot;
+  bookingUrl: string;
+  minutes: number;
+  label?: string;
+}) {
+  const label = params.label ?? params.slot.label;
   return {
     type: "bubble",
     size: "kilo",
@@ -579,6 +588,18 @@ function slotBubble(params: { storeName: string; slot: InviteSlot; bookingUrl: s
           size: "xl",
           color: "#065f46",
         },
+        ...(label
+          ? [
+              {
+                type: "text",
+                text: label,
+                weight: "bold",
+                size: "md",
+                color: label.includes("ピラティス") ? "#b45309" : "#065f46",
+                wrap: true,
+              },
+            ]
+          : []),
         {
           type: "text",
           text: `${params.minutes}分枠 · ご案内した方のみ`,
@@ -644,6 +665,8 @@ export function buildInviteShiftLineMessages(params: {
   timeRangeLabel: string;
   intro?: string;
   altText?: string;
+  /** 開始時刻（HH:mm）ごとのカード表示ラベル */
+  slotLabels?: Record<string, string>;
 }): object[] {
   const minutes = params.slotMinutes;
   const intro =
@@ -669,6 +692,7 @@ ${minutes === 60 ? "今回は60分枠でのご案内です。\n" : ""}
       slot,
       minutes,
       bookingUrl: inviteBookPageUrl(params.query, slot),
+      label: params.slotLabels?.[slot.time_label.slice(0, 5)],
     })
   );
   bubbles.push(listBubble(listUrl));

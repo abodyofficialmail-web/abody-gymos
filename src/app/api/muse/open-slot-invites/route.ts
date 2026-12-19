@@ -212,6 +212,7 @@ export async function POST(req: Request) {
         start,
         end: addMinutesHhmm(start, 30),
         label: `${start}〜${addMinutesHhmm(start, 30)}`,
+        slot_label: body.slot_labels?.[start] ?? null,
       })),
       uncovered_open_starts: ctx.uncoveredStarts,
       requested_slot_starts: body.slot_starts ?? null,
@@ -281,6 +282,7 @@ export async function POST(req: Request) {
             slotStarts: slots.map((s) => hhmmJst(s.start_at)),
             isToday: date === today,
           }),
+        slotLabels: body.slot_labels,
         altTextForSlots: (slots) =>
           `${date === today ? "本日" : ctx.dateLabel} ${storeName}店の空き ${slots
             .map((s) => hhmmJst(s.start_at))
@@ -411,6 +413,7 @@ export async function POST(req: Request) {
         start,
         end: addMinutesHhmm(start, 30),
         label: `${start}〜${addMinutesHhmm(start, 30)}`,
+        slot_label: body.slot_labels?.[start] ?? null,
       })),
       uncovered_open_starts: ctx.uncoveredStarts,
       invite_shift: inviteShiftInfo

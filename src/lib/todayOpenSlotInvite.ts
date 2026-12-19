@@ -187,6 +187,7 @@ export async function buildMemberOpenSlotInvite(params: {
   memberId: string;
   introForSlots: (slots: InviteSlot[]) => string;
   altTextForSlots?: (slots: InviteSlot[]) => string;
+  slotLabels?: Record<string, string>;
 }): Promise<MemberInviteBuildResult> {
   const { supabase, ctx, memberId } = params;
   const signed = signInviteShiftQuery({
@@ -212,6 +213,7 @@ export async function buildMemberOpenSlotInvite(params: {
     timeRangeLabel: slots.map((slot) => hhmmJst(slot.start_at)).join(" / "),
     intro: params.introForSlots(slots),
     altText: params.altTextForSlots?.(slots),
+    slotLabels: params.slotLabels,
   });
   return { ok: true, slots, messages };
 }

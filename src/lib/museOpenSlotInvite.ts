@@ -21,6 +21,10 @@ export const openSlotInviteBodySchema = z
     exclude_member_codes: z.array(z.string().trim().min(1).max(64)).max(200).optional(),
     /** カードに載せる開始時刻を明示指定する（省略時はその日の空き枠すべて） */
     slot_starts: z.array(slotStartSchema).min(1).max(24).optional(),
+    /** カードに表示する枠ごとのラベル（例: { "16:00": "ピラティスかストレッチ" }） */
+    slot_labels: z
+      .record(slotStartSchema, z.string().trim().min(1).max(30))
+      .optional(),
     /**
      * 招待した会員だけが予約できる追加シフト。
      * dry_run ではシフトを作らず、送信時に booking_visibility=invite で作成・更新する。
@@ -59,6 +63,13 @@ export const openSlotInviteBodySchema = z
       !x.slot_starts ||
       x.slot_starts.every((s) => s >= x.invite_shift!.start && s < x.invite_shift!.end),
     { message: "slot_starts は invite_shift の時間内である必要があります" }
+  )
+  .refine(
+    (x) =>
+      !x.slot_labels ||
+      !x.slot_starts ||
+      Object.keys(x.slot_labels).every((s) => x.slot_starts!.includes(s)),
+    { message: "slot_labels の時刻は slot_starts に含まれる必要があります" }
   );
 
 export type OpenSlotInviteBody = z.infer<typeof openSlotInviteBodySchema>;
