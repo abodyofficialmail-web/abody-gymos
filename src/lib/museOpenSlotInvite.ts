@@ -4,6 +4,10 @@
  */
 import { z } from "zod";
 
+const slotStartSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):(00|30)$/, "時刻は HH:00 または HH:30 形式です");
+
 export const openSlotInviteBodySchema = z
   .object({
     store_name: z.string().trim().min(1).max(50).optional(),
@@ -15,6 +19,20 @@ export const openSlotInviteBodySchema = z
     low_booking_max: z.number().int().min(0).max(31).optional().default(4),
     member_codes: z.array(z.string().trim().min(1).max(64)).max(200).optional(),
     exclude_member_codes: z.array(z.string().trim().min(1).max(64)).max(200).optional(),
+    /** カードに載せる開始時刻を明示指定する（省略時はその日の空き枠すべて） */
+    slot_starts: z.array(slotStartSchema).min(1).max(24).optional(),
+    /**
+     * 招待した会員だけが予約できる追加シフト。
+     * dry_run ではシフトを作らず、送信時に booking_visibility=invite で作成・更新する。
+     * 通常の予約画面には出ないため、案内した会員だけがカードから予約できる。
+     */
+    invite_shift: z
+      .object({
+        trainer_name: z.string().trim().min(1).max(50),
+        start: slotStartSchema,
+        end: slotStartSchema,
+      })
+      .optional(),
     intro: z.string().trim().min(1).max(2000).optional(),
     dry_run: z.boolean().optional().default(true),
     idempotency_key: z
@@ -31,7 +49,17 @@ export const openSlotInviteBodySchema = z
   })
   .refine((x) => x.dry_run || Boolean(x.idempotency_key), {
     message: "送信時（dry_run=false）は idempotency_key が必須です",
-  });
+  })
+  .refine((x) => !x.invite_shift || x.invite_shift.start < x.invite_shift.end, {
+    message: "invite_shift.end は start より後である必要があります",
+  })
+  .refine(
+    (x) =>
+      !x.invite_shift ||
+      !x.slot_starts ||
+      x.slot_starts.every((s) => s >= x.invite_shift!.start && s < x.invite_shift!.end),
+    { message: "slot_starts は invite_shift の時間内である必要があります" }
+  );
 
 export type OpenSlotInviteBody = z.infer<typeof openSlotInviteBodySchema>;
 
@@ -47,6 +75,27 @@ export function normalizeMemberCodes(raw: string[] | undefined): string[] {
     if (!code || seen.has(code)) continue;
     seen.add(code);
     out.push(code);
+  }
+  return out;
+}
+
+function slotStartToMinutes(start: string): number {
+  const [h, m] = start.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/** 開始時刻リストを重複なし・昇順にそろえる */
+export function normalizeSlotStarts(raw: string[] | undefined): string[] {
+  return [...new Set(raw ?? [])].sort();
+}
+
+/** start〜end を30分刻みの開始時刻リストにする（end 自体は含まない） */
+export function expandSlotStarts(start: string, end: string): string[] {
+  const out: string[] = [];
+  for (let m = slotStartToMinutes(start); m + 30 <= slotStartToMinutes(end); m += 30) {
+    out.push(
+      `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`
+    );
   }
   return out;
 }

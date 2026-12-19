@@ -15,7 +15,9 @@ import {
 import {
   buildMemberOpenSlotInvite,
   hhmmJst,
+  resolveInviteOnlyShift,
   resolveOpenSlotShift,
+  type InviteOnlyShiftInfo,
 } from "@/lib/todayOpenSlotInvite";
 import { listStoreLowBookingMembers } from "@/lib/storeLowBookingMembers";
 import { pushInviteShiftLine } from "@/lib/inviteShiftBooking";
@@ -41,6 +43,9 @@ type Recipient = {
  * - dry_run=false: WRITE キー + MUSE_LINE_SEND_ENABLED=true + idempotency_key 必須。
  *   会員ごとに `${idempotency_key}:${member_code}` で冪等ログを取り、二度送らない。
  * 対象者は member_codes 明示、または今月の終了セッション数が low_booking_max 以下の会員。
+ * slot_starts でカードに載せる開始時刻を絞れる。invite_shift 指定時は、通常の予約画面に
+ * 出ない招待限定シフトを送信時に作成・更新し、案内した会員だけが予約できる追加枠にする
+ * （dry_run ではシフトを作らない）。
  * レスポンスに line_user_id / email / 電話番号は含めない。
  */
 export async function POST(req: Request) {
@@ -75,8 +80,21 @@ export async function POST(req: Request) {
     if (!store) return museJson({ ok: false, error: "store_not_found" }, 404);
     const storeName = String(store.name);
 
-    // 空き枠と案内シフト
-    const resolved = await resolveOpenSlotShift({ supabase, store, date });
+    // 空き枠と案内シフト（invite_shift 時は招待限定の追加シフト。作成は実送信時だけ）
+    const resolveShift = (createShift: boolean) =>
+      body.invite_shift
+        ? resolveInviteOnlyShift({
+            supabase,
+            store,
+            date,
+            trainerName: body.invite_shift.trainer_name,
+            start: body.invite_shift.start,
+            end: body.invite_shift.end,
+            slotStarts: body.slot_starts,
+            createShift,
+          })
+        : resolveOpenSlotShift({ supabase, store, date, slotStarts: body.slot_starts });
+    const resolved = await resolveShift(false);
     if (!resolved.ok) {
       return museJson({
         ok: false,
@@ -87,7 +105,9 @@ export async function POST(req: Request) {
         dry_run: body.dry_run,
       }, resolved.error === "no_open_slots" ? 200 : 422);
     }
-    const ctx = resolved.ctx;
+    let ctx = resolved.ctx;
+    let inviteShiftInfo: InviteOnlyShiftInfo | null =
+      (resolved as { inviteShift?: InviteOnlyShiftInfo }).inviteShift ?? null;
 
     // 対象者選定
     const excludeCodes = normalizeMemberCodes(body.exclude_member_codes);
@@ -194,6 +214,18 @@ export async function POST(req: Request) {
         label: `${start}〜${addMinutesHhmm(start, 30)}`,
       })),
       uncovered_open_starts: ctx.uncoveredStarts,
+      requested_slot_starts: body.slot_starts ?? null,
+      invite_shift: inviteShiftInfo
+        ? {
+            trainer_name: inviteShiftInfo.trainerName,
+            start: inviteShiftInfo.start,
+            end: inviteShiftInfo.end,
+            visibility: inviteShiftInfo.visibility,
+            exists: inviteShiftInfo.exists,
+            ensured: inviteShiftInfo.ensured,
+            unavailable_starts: inviteShiftInfo.unavailableStarts,
+          }
+        : null,
       low_booking_max: body.member_codes?.length ? null : body.low_booking_max,
       month_label: monthLabel,
       recipients: recipients.map((r) => ({
@@ -211,6 +243,27 @@ export async function POST(req: Request) {
     };
 
     if (body.dry_run) return museJson(base);
+
+    // 招待限定シフトは実送信の直前に作成・招待限定化し、空きを再確認する。
+    if (body.invite_shift) {
+      const ensured = await resolveShift(true);
+      if (!ensured.ok) {
+        return museJson(
+          {
+            ok: false,
+            error: ensured.error,
+            store_name: storeName,
+            date,
+            open_starts: ensured.openStarts,
+            dry_run: false,
+          },
+          ensured.error === "no_open_slots" ? 200 : 422
+        );
+      }
+      ctx = ensured.ctx;
+      inviteShiftInfo =
+        (ensured as { inviteShift?: InviteOnlyShiftInfo }).inviteShift ?? inviteShiftInfo;
+    }
 
     // 実送信: 会員ごとに冪等ログを確保してから送る。記録できなければ送らない。
     const logs = (supabase as any).from("muse_line_message_logs");
@@ -352,6 +405,25 @@ export async function POST(req: Request) {
 
     return museJson({
       ...base,
+      trainer_name: ctx.trainerName,
+      open_starts: ctx.openStarts,
+      slots: ctx.coveredStarts.map((start) => ({
+        start,
+        end: addMinutesHhmm(start, 30),
+        label: `${start}〜${addMinutesHhmm(start, 30)}`,
+      })),
+      uncovered_open_starts: ctx.uncoveredStarts,
+      invite_shift: inviteShiftInfo
+        ? {
+            trainer_name: inviteShiftInfo.trainerName,
+            start: inviteShiftInfo.start,
+            end: inviteShiftInfo.end,
+            visibility: inviteShiftInfo.visibility,
+            exists: inviteShiftInfo.exists,
+            ensured: inviteShiftInfo.ensured,
+            unavailable_starts: inviteShiftInfo.unavailableStarts,
+          }
+        : null,
       ok: results.every((r) => r.ok),
       sent_count: results.filter((r) => r.status === "sent" && !r.duplicate).length,
       duplicate_count: results.filter((r) => r.duplicate).length,

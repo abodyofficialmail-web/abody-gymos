@@ -44,14 +44,22 @@ export function trialBoothCapacity(params: {
   return trainerCount;
 }
 
-/** 2026-12-07 新宿 20:00〜22:00 は、だいき担当の追加1人。案内リンクからだけ、同時2人まで。 */
+/**
+ * 案内リンクからの同時枠。
+ * 招待限定シフト（booking_visibility=invite）は、通常ブースの予約と並行する
+ * 追加ブースとして1人分を上乗せする。通常の予約画面には出ないため、
+ * 案内した会員だけがこの追加枠を予約できる。
+ * 2026-12-07 新宿 20:00〜22:00 は、だいき担当の追加1人（招待限定化前の特例）。
+ */
 export function inviteSlotCapacity(params: {
   storeName: string;
   shiftDate: string;
   startAt: string;
   endAt: string;
+  bookingVisibility?: string | null;
 }): number {
   const base = effectiveBookingCapacity({ storeName: params.storeName, trainerCount: 1 });
+  if (params.bookingVisibility === "invite") return base + 1;
   if (params.storeName !== "新宿" || params.shiftDate !== "2026-12-07") return base;
   const start = DateTime.fromISO(params.startAt).setZone(TZ);
   const end = DateTime.fromISO(params.endAt).setZone(TZ);
@@ -60,4 +68,21 @@ export function inviteSlotCapacity(params: {
   const endMin = end.hour * 60 + end.minute;
   if (startMin >= 20 * 60 && endMin <= 22 * 60) return base + 1;
   return base;
+}
+
+/**
+ * 案内枠がまだ予約できるか。
+ * 招待限定シフトでは、担当トレーナー自身に既に予約が入っている時間は閉じる。
+ * これにより、通常ブースが空いている時間（例: 17:00〜）でも
+ * 招待枠の担当が同時に2人を担当することはない。
+ */
+export function isInviteSlotAvailable(params: {
+  bookingVisibility?: string | null;
+  totalBooked: number;
+  trainerBooked: number;
+  capacity: number;
+}): boolean {
+  if (params.totalBooked >= params.capacity) return false;
+  if (params.bookingVisibility === "invite" && params.trainerBooked > 0) return false;
+  return true;
 }

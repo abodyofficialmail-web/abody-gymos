@@ -14,12 +14,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { GET as getAvailableSlots } from "@/app/api/booking-v2/available-slots/route";
 import {
   buildInviteShiftLineMessages,
+  ensureInviteShift,
   filterInviteSlotsByStarts,
+  INVITE_VISIBILITY,
   listOpenInviteSlots,
   loadInviteContext,
   signInviteShiftQuery,
   type InviteSlot,
 } from "@/lib/inviteShiftBooking";
+import { inviteSlotCapacity, isInviteSlotAvailable } from "@/lib/bookingStoreCapacity";
 
 const TZ = "Asia/Tokyo";
 export const OPEN_SLOT_MIN_LEAD_MINUTES = 60;
@@ -85,10 +88,21 @@ export async function resolveOpenSlotShift(params: {
   supabase: SupabaseClient;
   store: { id: string; name: string };
   date: string;
+  /** 指定時はこの開始時刻だけをカードに載せる（空きでない時刻は uncoveredStarts に入る） */
+  slotStarts?: string[];
 }): Promise<ResolveOpenSlotResult> {
   const { supabase, store, date } = params;
   const starts = await listOpenSlotStarts(store.id, date);
   if (starts.length === 0) return { ok: false, error: "no_open_slots", openStarts: [] };
+  const requestedStarts = params.slotStarts?.length
+    ? [...new Set(params.slotStarts)].sort()
+    : null;
+  const targetStarts = requestedStarts
+    ? requestedStarts.filter((start) => starts.includes(start))
+    : starts;
+  if (targetStarts.length === 0) {
+    return { ok: false, error: "slot_starts_not_open", openStarts: starts };
+  }
 
   const { data: shiftRows, error: shiftErr } = await supabase
     .from("trainer_shifts")
@@ -99,7 +113,7 @@ export async function resolveOpenSlotShift(params: {
   if (shiftErr) return { ok: false, error: shiftErr.message, openStarts: starts };
 
   const shifts = (shiftRows ?? []).filter((row) => row.is_break !== true);
-  const wanted = starts.map(toMinutes);
+  const wanted = targetStarts.map(toMinutes);
   const ranked = shifts
     .map((row) => {
       const a = toMinutes(String(row.start_local));
@@ -125,13 +139,13 @@ export async function resolveOpenSlotShift(params: {
     }))
     .filter((b) => Number.isFinite(b.start) && Number.isFinite(b.end) && b.end > b.start);
 
-  const coveredStarts = starts.filter((s) => {
+  const coveredStarts = targetStarts.filter((s) => {
     const m = toMinutes(s);
     if (!(m >= best.startMin && m + 30 <= best.endMin)) return false;
     return !breaks.some((b) => m < b.end && m + 30 > b.start);
   });
   const coveredSet = new Set(coveredStarts);
-  const uncoveredStarts = starts.filter((s) => !coveredSet.has(s));
+  const uncoveredStarts = (requestedStarts ?? starts).filter((s) => !coveredSet.has(s));
   if (coveredStarts.length === 0) {
     return { ok: false, error: "shift_not_found", openStarts: starts };
   }
@@ -140,7 +154,7 @@ export async function resolveOpenSlotShift(params: {
     ? await supabase.from("trainers").select("display_name").eq("id", shift.trainer_id).maybeSingle()
     : { data: null };
 
-  const endMin = Math.max(...wanted) + 30;
+  const endMin = Math.max(...coveredStarts.map(toMinutes)) + 30;
   const expiresAt = DateTime.fromISO(date, { zone: TZ }).startOf("day").plus({ minutes: endMin });
 
   return {
@@ -186,7 +200,7 @@ export async function buildMemberOpenSlotInvite(params: {
   if (!loaded.ok) return { ok: false, error: loaded.error, slots: [] };
   const slots = filterInviteSlotsByStarts(
     await listOpenInviteSlots(supabase, loaded.ctx),
-    ctx.openStarts
+    ctx.coveredStarts
   );
   if (slots.length === 0) return { ok: false, error: "no_slots_for_member", slots: [] };
   const messages = buildInviteShiftLineMessages({
@@ -200,4 +214,191 @@ export async function buildMemberOpenSlotInvite(params: {
     altText: params.altTextForSlots?.(slots),
   });
   return { ok: true, slots, messages };
+}
+
+export type InviteOnlyShiftInfo = {
+  trainerName: string;
+  start: string;
+  end: string;
+  visibility: typeof INVITE_VISIBILITY;
+  /** 既に同じシフトが登録されているか */
+  exists: boolean;
+  /** この呼び出しでシフトを作成・招待限定化したか（dry_run では常に false） */
+  ensured: boolean;
+  unavailableStarts: string[];
+};
+
+export type ResolveInviteOnlyShiftResult =
+  | { ok: true; ctx: OpenSlotShiftContext; inviteShift: InviteOnlyShiftInfo }
+  | { ok: false; error: string; openStarts: string[]; unavailableStarts: string[] };
+
+function expandStarts(start: string, end: string): string[] {
+  const out: string[] = [];
+  for (let m = toMinutes(start); m + 30 <= toMinutes(end); m += 30) {
+    out.push(
+      `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`
+    );
+  }
+  return out;
+}
+
+/**
+ * 招待した会員だけが予約できる追加シフト（booking_visibility=invite）を解決する。
+ * 通常ブースの予約と並行できるが、担当トレーナー自身の二重予約は防ぐ。
+ * createShift=false（dry_run）では DB を変更しない。
+ */
+export async function resolveInviteOnlyShift(params: {
+  supabase: SupabaseClient;
+  store: { id: string; name: string };
+  date: string;
+  trainerName: string;
+  start: string;
+  end: string;
+  slotStarts?: string[];
+  createShift: boolean;
+}): Promise<ResolveInviteOnlyShiftResult> {
+  const { supabase, store, date } = params;
+  const requestedStarts = params.slotStarts?.length
+    ? [...new Set(params.slotStarts)].sort()
+    : expandStarts(params.start, params.end);
+
+  const { data: trainer, error: trainerErr } = await supabase
+    .from("trainers")
+    .select("id, display_name")
+    .eq("display_name", params.trainerName)
+    .maybeSingle();
+  if (trainerErr) {
+    return { ok: false, error: trainerErr.message, openStarts: [], unavailableStarts: requestedStarts };
+  }
+  if (!trainer) {
+    return { ok: false, error: "trainer_not_found", openStarts: [], unavailableStarts: requestedStarts };
+  }
+
+  const dayStart = DateTime.fromISO(date, { zone: TZ }).startOf("day");
+  const dayEnd = dayStart.plus({ days: 1 });
+  const reservationQuery = (withBlocksCapacity: boolean) =>
+    supabase
+      .from("reservations")
+      .select(
+        withBlocksCapacity
+          ? "trainer_id, start_at, end_at, blocks_capacity"
+          : "trainer_id, start_at, end_at"
+      )
+      .eq("store_id", store.id)
+      .gte("start_at", dayStart.toUTC().toISO())
+      .lt("start_at", dayEnd.toUTC().toISO())
+      .neq("status", "cancelled");
+  let reservationResult = await reservationQuery(true);
+  if (reservationResult.error && /blocks_capacity/i.test(reservationResult.error.message)) {
+    reservationResult = await reservationQuery(false);
+  }
+  if (reservationResult.error) {
+    return {
+      ok: false,
+      error: reservationResult.error.message,
+      openStarts: [],
+      unavailableStarts: requestedStarts,
+    };
+  }
+  const reservations = (reservationResult.data ?? []) as unknown as Array<{
+    trainer_id: string | null;
+    start_at: string;
+    end_at: string;
+    blocks_capacity?: boolean | null;
+  }>;
+
+  const now = DateTime.now().setZone(TZ);
+  const availableStarts = requestedStarts.filter((start) => {
+    const slotStart = dayStart.plus({ minutes: toMinutes(start) });
+    const slotEnd = slotStart.plus({ minutes: 30 });
+    if (slotStart <= now.plus({ minutes: OPEN_SLOT_MIN_LEAD_MINUTES })) return false;
+    let totalBooked = 0;
+    let trainerBooked = 0;
+    for (const r of reservations) {
+      if (r.blocks_capacity === false) continue;
+      const rStart = DateTime.fromISO(r.start_at);
+      const rEnd = DateTime.fromISO(r.end_at);
+      if (!rStart.isValid || !rEnd.isValid) continue;
+      if (rStart < slotEnd && rEnd > slotStart) {
+        totalBooked += 1;
+        if (r.trainer_id === trainer.id) trainerBooked += 1;
+      }
+    }
+    const capacity = inviteSlotCapacity({
+      storeName: store.name,
+      shiftDate: date,
+      startAt: slotStart.toUTC().toISO() ?? "",
+      endAt: slotEnd.toUTC().toISO() ?? "",
+      bookingVisibility: INVITE_VISIBILITY,
+    });
+    return isInviteSlotAvailable({
+      bookingVisibility: INVITE_VISIBILITY,
+      totalBooked,
+      trainerBooked,
+      capacity,
+    });
+  });
+  const unavailableStarts = requestedStarts.filter((s) => !availableStarts.includes(s));
+  if (availableStarts.length === 0) {
+    return { ok: false, error: "no_open_slots", openStarts: [], unavailableStarts };
+  }
+
+  const startLocal = `${params.start}:00`;
+  const endLocal = `${params.end}:00`;
+  const { data: existing } = await supabase
+    .from("trainer_shifts")
+    .select("id")
+    .eq("trainer_id", trainer.id)
+    .eq("store_id", store.id)
+    .eq("shift_date", date)
+    .eq("start_local", startLocal)
+    .eq("end_local", endLocal)
+    .maybeSingle();
+
+  let shiftId = existing?.id ?? "";
+  let ensured = false;
+  if (params.createShift) {
+    const created = await ensureInviteShift({
+      supabase,
+      storeName: store.name,
+      trainerName: params.trainerName,
+      dateYmd: date,
+      startLocal: params.start,
+      endLocal: params.end,
+    });
+    shiftId = created.shiftId;
+    ensured = true;
+    if (created.visibility !== INVITE_VISIBILITY) {
+      return {
+        ok: false,
+        error: "invite_visibility_unavailable",
+        openStarts: availableStarts,
+        unavailableStarts,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    ctx: {
+      store,
+      date,
+      dateLabel: inviteDateLabel(date),
+      openStarts: availableStarts,
+      coveredStarts: availableStarts,
+      uncoveredStarts: unavailableStarts,
+      shiftId,
+      trainerName: trainer.display_name ?? params.trainerName,
+      expiresAtMs: dayStart.plus({ minutes: toMinutes(params.end) }).toMillis(),
+    },
+    inviteShift: {
+      trainerName: params.trainerName,
+      start: params.start,
+      end: params.end,
+      visibility: INVITE_VISIBILITY,
+      exists: Boolean(existing?.id),
+      ensured,
+      unavailableStarts,
+    },
+  };
 }
