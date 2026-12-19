@@ -81,9 +81,24 @@ export type SkippedRecipient = {
   reason: string;
 };
 
+const automaticExclusions = new Map([
+  ["YUT001", "trainer_account"],
+  ["EBI020", "test_account"],
+]);
+
+export function inviteExclusionReason(
+  memberCode: string,
+  excluded: ReadonlySet<string>,
+  mode: "automatic" | "explicit"
+): string | null {
+  const code = normalizeMemberCode(memberCode);
+  if (excluded.has(code)) return "excluded";
+  return mode === "automatic" ? automaticExclusions.get(code) ?? null : null;
+}
+
 /**
  * 低来店リストから送信対象を選ぶ。candidates は count 昇順前提。
- * しきい値超えは skipped に入れず件数だけ返す（人数が多くなりすぎるため）。
+ * 自動除外するアカウントを除き、しきい値超えは skipped に入れず件数だけ返す（人数が多くなりすぎるため）。
  */
 export function selectLowBookingRecipients(
   candidates: LowBookingCandidate[],
@@ -98,12 +113,13 @@ export function selectLowBookingRecipients(
   const skipped: SkippedRecipient[] = [];
   let overThresholdCount = 0;
   for (const c of candidates) {
+    const reason = inviteExclusionReason(c.memberCode, excluded, "automatic");
     if (c.count > opts.lowBookingMax) {
       overThresholdCount += 1;
-      continue;
+      if (!automaticExclusions.has(normalizeMemberCode(c.memberCode))) continue;
     }
-    if (excluded.has(normalizeMemberCode(c.memberCode))) {
-      skipped.push({ member_code: c.memberCode, name: c.name, count: c.count, reason: "excluded" });
+    if (reason) {
+      skipped.push({ member_code: c.memberCode, name: c.name, count: c.count, reason });
       continue;
     }
     if (!c.hasLine) {
