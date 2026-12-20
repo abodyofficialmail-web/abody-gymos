@@ -47,4 +47,19 @@ describe("雨の日の体験LINE配信", () => {
     assert.equal(trialRainNarrowcastBody(messages, []).recipient, undefined);
     assert.equal("exclusion" in trialRainNarrowcastBody(messages, [10]), false);
   });
+
+  it("名前指定の除外オーディエンスも recipient の not に含める", () => {
+    const messages = [{ type: "text", text: "x" }];
+    assert.deepEqual(trialRainNarrowcastBody(messages, [10, 20, 30]).recipient, {
+      type: "operator",
+      not: {
+        type: "operator",
+        or: [
+          { type: "audience", audienceGroupId: 10 },
+          { type: "audience", audienceGroupId: 20 },
+          { type: "audience", audienceGroupId: 30 },
+        ],
+      },
+    });
+  });
 });

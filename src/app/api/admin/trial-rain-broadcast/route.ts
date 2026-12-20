@@ -12,12 +12,17 @@ import { matchTrialOfferRecipient, type NamedLineUser } from "@/lib/trialOfferLi
 import {
   buildTrialRainBroadcastMessages,
   sumAudienceCounts,
+  TRIAL_RAIN_MEMBER_EXCLUSIONS,
+  TRIAL_RAIN_NAMED_AUDIENCE,
   TRIAL_RAIN_NAMED_EXCLUSIONS,
   TRIAL_RAIN_PREVIEW_TEXT,
+  TRIAL_RAIN_RETRY_KEY,
+  trialRainClaimId,
+  trialRainNarrowcastBody,
 } from "@/lib/trialRainBroadcast";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -38,11 +43,13 @@ function mustAuth(req: Request): boolean {
 const bodySchema = z.object({
   dry_run: z.boolean().optional().default(true),
   test_send: z.boolean().optional().default(false),
+  send: z.boolean().optional().default(false),
   channel: z.enum(["trial_ebisu", "trial_ueno", "trial_sakuragicho", "trial_shinjuku", "trial_fukuoka"]).optional(),
   display_name: z.string().trim().min(1).max(40).optional(),
 });
 
 type AudienceRow = {
+  id: number;
   description: string;
   status: string;
   count: number | null;
@@ -61,7 +68,10 @@ async function listAudiences(token: string): Promise<{ ok: true; rows: AudienceR
     } | null;
     if (!res.ok) return { ok: false, error: `${res.status} ${String(body?.message ?? "")}`.slice(0, 120) };
     for (const group of body?.audienceGroups ?? []) {
+      const id = Number(group.audienceGroupId);
+      if (!Number.isInteger(id) || id <= 0) continue;
       rows.push({
+        id,
         description: String(group.description ?? "").slice(0, 80),
         status: String(group.status ?? ""),
         count: typeof group.audienceCount === "number" ? group.audienceCount : null,
@@ -170,6 +180,211 @@ async function memberCountsByStore(): Promise<Record<string, number>> {
   return counts;
 }
 
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function audienceStatus(token: string, audienceGroupId: number): Promise<{ status: string; count: number | null }> {
+  const res = await fetch(`https://api.line.me/v2/bot/audienceGroup/${audienceGroupId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const body = (await res.json().catch(() => null)) as {
+    audienceGroup?: { status?: string; audienceCount?: number };
+    status?: string;
+    audienceCount?: number;
+  } | null;
+  const group = body?.audienceGroup ?? body;
+  return {
+    status: String(group?.status ?? ""),
+    count: typeof group?.audienceCount === "number" ? group.audienceCount : null,
+  };
+}
+
+async function waitUntilReady(token: string, audienceGroupId: number): Promise<{ ok: true; count: number | null } | { ok: false; error: string }> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const current = await audienceStatus(token, audienceGroupId);
+    if (current.status === "READY") return { ok: true, count: current.count };
+    if (current.status === "FAILED" || current.status === "EXPIRED") {
+      return { ok: false, error: `named_audience_${current.status.toLowerCase()}` };
+    }
+    await sleep(1000);
+  }
+  return { ok: false, error: "named_audience_not_ready" };
+}
+
+async function memberLineIds(channel: TrialLineChannelKey): Promise<string[]> {
+  const codes = TRIAL_RAIN_MEMBER_EXCLUSIONS[channel];
+  if (codes.length === 0) return [];
+  const supabase = createSupabaseServiceClient();
+  const { data, error } = await supabase.from("members").select("member_code, line_user_id").in("member_code", codes);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => String(row.line_user_id ?? "").trim()).filter(Boolean);
+}
+
+async function ensureNamedAudience(
+  token: string,
+  existing: AudienceRow[],
+  userIds: string[]
+): Promise<{ ok: true; id: number; count: number | null } | { ok: false; error: string }> {
+  const found = existing.find((row) => row.description === TRIAL_RAIN_NAMED_AUDIENCE);
+  if (found) {
+    const ready = await waitUntilReady(token, found.id);
+    if (!ready.ok) return ready;
+    if (ready.count !== userIds.length) return { ok: false, error: "named_audience_count_mismatch" };
+    return { ok: true, id: found.id, count: ready.count };
+  }
+  const res = await fetch("https://api.line.me/v2/bot/audienceGroup/upload", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      description: TRIAL_RAIN_NAMED_AUDIENCE,
+      isIfaAudience: false,
+      audiences: userIds.map((id) => ({ id })),
+    }),
+  });
+  const body = (await res.json().catch(() => null)) as { audienceGroupId?: number; message?: string } | null;
+  const id = Number(body?.audienceGroupId);
+  if (!res.ok || !Number.isInteger(id) || id <= 0) {
+    return { ok: false, error: `named_audience_create_failed:${res.status}` };
+  }
+  const ready = await waitUntilReady(token, id);
+  if (!ready.ok) return ready;
+  if (ready.count !== userIds.length) return { ok: false, error: "named_audience_count_mismatch" };
+  return { ok: true, id, count: ready.count };
+}
+
+async function claimSend(channel: TrialLineChannelKey): Promise<"claimed" | "already" | "unavailable"> {
+  const supabase = createSupabaseServiceClient();
+  const { error } = await supabase.from("line_sessions").insert({
+    user_id: trialRainClaimId(channel),
+    status: "idle",
+    temp_member_id: null,
+    temp_member_code: "BROADCAST:20261220",
+  });
+  if (!error) return "claimed";
+  const message = String(error.message ?? "");
+  if (error.code === "23505" || /duplicate|unique/i.test(message)) return "already";
+  return "unavailable";
+}
+
+async function releaseSend(channel: TrialLineChannelKey) {
+  const supabase = createSupabaseServiceClient();
+  await supabase.from("line_sessions").delete().eq("user_id", trialRainClaimId(channel));
+}
+
+async function sendStore(channelKey: TrialLineChannelKey) {
+  const channel = trialLineChannelByKey(channelKey);
+  const token = channel?.token?.trim() ?? "";
+  const store = channel?.storeName ?? channelKey;
+  if (!channel || !token) return { store, channel: channelKey, ok: false, error: "missing_token" };
+
+  const audiences = await listAudiences(token);
+  if (!audiences.ok) return { store, channel: channelKey, ok: false, error: audiences.error };
+  const tagAudiences = audiences.rows.filter((row) => row.description !== TRIAL_RAIN_NAMED_AUDIENCE);
+  const pending = tagAudiences.filter((row) => row.status !== "READY");
+  if (pending.length) {
+    return {
+      store,
+      channel: channelKey,
+      ok: false,
+      error: "audience_not_ready",
+      audiences: tagAudiences.map(({ description, status, count }) => ({ description, status, count })),
+    };
+  }
+
+  const namedNames = TRIAL_RAIN_NAMED_EXCLUSIONS[channelKey];
+  const memberIds = await memberLineIds(channelKey);
+  const namedIds = new Set(memberIds);
+  const namedFound: string[] = [];
+  if (namedNames.length > 0 || memberIds.length > 0) {
+    const followers = await listFollowerIds(token);
+    if (followers.error || followers.ids.length === 0) {
+      return { store, channel: channelKey, ok: false, error: "follower_list_unavailable" };
+    }
+    const people = await profilesFor(token, followers.ids);
+    for (const name of namedNames) {
+      const matched = matchTrialOfferRecipient(people, name);
+      if (!matched.ok) {
+        return { store, channel: channelKey, ok: false, error: `named_${matched.reason}`, name };
+      }
+      namedIds.add(matched.person.id);
+      namedFound.push(matched.person.displayName);
+    }
+    for (const id of memberIds) {
+      if (!followers.ids.includes(id)) {
+        return { store, channel: channelKey, ok: false, error: "member_exclusion_not_followed" };
+      }
+      namedIds.add(id);
+    }
+  }
+
+  const exclusionIds = tagAudiences.map((row) => row.id);
+  let namedAudience: { id: number; count: number | null } | null = null;
+  if (namedIds.size > 0) {
+    const created = await ensureNamedAudience(token, audiences.rows, [...namedIds]);
+    if (!created.ok) return { store, channel: channelKey, ok: false, error: created.error };
+    namedAudience = { id: created.id, count: created.count };
+    exclusionIds.push(created.id);
+  }
+  if (exclusionIds.length === 0) return { store, channel: channelKey, ok: false, error: "missing_exclusion" };
+
+  const messages = buildTrialRainBroadcastMessages({
+    channel: channelKey,
+    origin: "https://abody-gymos.vercel.app",
+  });
+  if (messages.length !== 5 || !String(messages[0]?.originalContentUrl ?? "").startsWith("https://abody-gymos.vercel.app/")) {
+    return { store, channel: channelKey, ok: false, error: "invalid_messages" };
+  }
+
+  const taken = await claimSend(channelKey);
+  if (taken === "already") {
+    return {
+      store,
+      channel: channelKey,
+      ok: true,
+      skipped: "already_sent",
+      excluded_audiences: tagAudiences.map(({ description, status, count }) => ({ description, status, count })),
+      named_exclusions: namedFound,
+    };
+  }
+  if (taken === "unavailable") return { store, channel: channelKey, ok: false, error: "claim_unavailable" };
+
+  const res = await fetch("https://api.line.me/v2/bot/message/narrowcast", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "X-Line-Retry-Key": TRIAL_RAIN_RETRY_KEY[channelKey],
+    },
+    body: JSON.stringify(trialRainNarrowcastBody(messages, exclusionIds)),
+  });
+  if (res.status !== 202 && res.status !== 409) {
+    await releaseSend(channelKey);
+    const body = (await res.json().catch(() => null)) as { message?: string } | null;
+    return {
+      store,
+      channel: channelKey,
+      ok: false,
+      error: "narrowcast_failed",
+      status: res.status,
+      message: String(body?.message ?? "").slice(0, 120),
+    };
+  }
+  const requestId = res.headers.get("x-line-request-id");
+  return {
+    store,
+    channel: channelKey,
+    ok: true,
+    accepted: res.status === 202,
+    alreadyAccepted: res.status === 409,
+    request_id: requestId,
+    preview_text: TRIAL_RAIN_PREVIEW_TEXT,
+    excluded_audiences: tagAudiences.map(({ description, status, count }) => ({ description, status, count })),
+    named_exclusions: namedFound,
+    named_audience_count: namedAudience?.count ?? 0,
+  };
+}
+
 async function storePreview(channelKey: TrialLineChannelKey, memberCounts: Record<string, number>) {
   const channel = trialLineChannelByKey(channelKey);
   const token = channel?.token?.trim() ?? "";
@@ -189,7 +404,7 @@ async function storePreview(channelKey: TrialLineChannelKey, memberCounts: Recor
     followers: insight.followers,
     blocks: insight.blocks,
     targeted: insight.targeted,
-    audiences: audiences.rows,
+    audiences: audiences.rows.map(({ description, status, count }) => ({ description, status, count })),
     audience_people: audiencePeople,
     named_exclusions: named,
     named_exclusion_count: named.length,
@@ -242,6 +457,23 @@ export async function POST(req: Request) {
         display_name: matched.person.displayName,
         preview_text: TRIAL_RAIN_PREVIEW_TEXT,
         messages: messages.length,
+      });
+    }
+
+    if (parsed.data.send) {
+      if (parsed.data.dry_run) return json({ error: "send_requires_dry_run_false" }, 400);
+      const channels = parsed.data.channel
+        ? [parsed.data.channel]
+        : getTrialLineChannelConfigs().map((channel) => channel.key);
+      const stores = [];
+      for (const channelKey of channels) {
+        stores.push(await sendStore(channelKey));
+      }
+      return json({
+        ok: stores.every((store) => store.ok === true),
+        send: true,
+        preview_text: TRIAL_RAIN_PREVIEW_TEXT,
+        stores,
       });
     }
 

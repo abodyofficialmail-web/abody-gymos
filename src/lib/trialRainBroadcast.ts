@@ -13,6 +13,28 @@ export const TRIAL_RAIN_NAMED_EXCLUSIONS: Record<TrialLineChannelKey, string[]> 
   trial_fukuoka: [],
 };
 
+export const TRIAL_RAIN_MEMBER_EXCLUSIONS: Record<TrialLineChannelKey, string[]> = {
+  trial_ebisu: [],
+  trial_ueno: [],
+  trial_shinjuku: ["SHI037"],
+  trial_sakuragicho: [],
+  trial_fukuoka: [],
+};
+
+export const TRIAL_RAIN_NAMED_AUDIENCE = "rain-20261220-named";
+
+export const TRIAL_RAIN_RETRY_KEY: Record<TrialLineChannelKey, string> = {
+  trial_ebisu: "a1b0c202-1220-4a01-a001-000000000001",
+  trial_ueno: "a1b0c202-1220-4a01-a001-000000000002",
+  trial_sakuragicho: "a1b0c202-1220-4a01-a001-000000000003",
+  trial_shinjuku: "a1b0c202-1220-4a01-a001-000000000004",
+  trial_fukuoka: "a1b0c202-1220-4a01-a001-000000000005",
+};
+
+export function trialRainClaimId(channel: TrialLineChannelKey): string {
+  return `bc20261220-${channel}`;
+}
+
 export function trialRainBroadcastText(): string {
   return [
     "こんばんは！Abodyのともきです😊",
