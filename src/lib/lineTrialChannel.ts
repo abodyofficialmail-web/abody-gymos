@@ -85,6 +85,10 @@ const TRIAL_IG_SLUGS: Record<string, TrialLineChannelKey> = {
   fukuoka: "trial_fukuoka",
 };
 
+export function trialIgSlugForChannel(key: TrialLineChannelKey): string | null {
+  return Object.entries(TRIAL_IG_SLUGS).find(([, value]) => value === key)?.[0] ?? null;
+}
+
 /** インスタのストーリーに貼る、店舗ごとの公開リンク。 */
 export function trialIgStore(raw: unknown): { slug: string; key: TrialLineChannelKey; storeName: string } | null {
   const slug = String(raw ?? "").trim();

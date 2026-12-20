@@ -158,23 +158,71 @@ export function trialOfferAltText(text: string, altText?: string): string {
   return chosen;
 }
 
-/** 本文のあとに、横スライドの予約カードを1通で返す。 */
+export const TRIAL_OFFER_OTHER_DATETIME_TEXT =
+  "明日以降比較的ご案内しやすくなっておりますので上記に希望がない場合はこちらのフォームからお気軽にご予約ください☺️";
+
+export function buildTrialOfferOtherDatetimeMessage(url: string, altText?: string): object {
+  return {
+    type: "flex",
+    altText: (altText?.trim() || "別の日時を希望する").slice(0, 400),
+    contents: {
+      type: "bubble",
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        paddingAll: "16px",
+        contents: [
+          {
+            type: "text",
+            text: TRIAL_OFFER_OTHER_DATETIME_TEXT,
+            wrap: true,
+            size: "sm",
+          },
+          {
+            type: "button",
+            style: "secondary",
+            margin: "lg",
+            action: {
+              type: "uri",
+              label: "別の日時を希望する",
+              uri: url,
+            },
+          },
+        ],
+      },
+    },
+  };
+}
+
+/** すでにカードを送ったあと、フォームボタンだけを足す。 */
+export function buildTrialOfferButtonOnlyMessages(url: string, altText?: string): object[] {
+  const otherDatetimeUrl = url.trim();
+  if (!otherDatetimeUrl) return [];
+  return [buildTrialOfferOtherDatetimeMessage(otherDatetimeUrl, altText)];
+}
+
+/** 本文のあとに、横スライドの予約カードを返す。フォームURLがあるときは、そのあとに別日時のボタンを付ける。 */
 export function buildTrialOfferMessages(input: {
   text: string;
   storeName: string;
   cards: TrialOfferCard[];
   altText?: string;
+  otherDatetimeUrl?: string;
 }): object[] {
   const storeName = input.storeName.trim() || "店舗";
-  return [
-    { type: "text", text: input.text },
-    {
+  const messages: object[] = [{ type: "text", text: input.text }];
+  if (input.cards.length > 0) {
+    messages.push({
       type: "flex",
       altText: trialOfferAltText(input.text, input.altText),
       contents: {
         type: "carousel",
         contents: input.cards.map((card) => slotBubble(storeName, card)),
       },
-    },
-  ];
+    });
+  }
+  const otherDatetimeUrl = input.otherDatetimeUrl?.trim() ?? "";
+  if (otherDatetimeUrl) messages.push(buildTrialOfferOtherDatetimeMessage(otherDatetimeUrl, input.altText));
+  return messages;
 }
