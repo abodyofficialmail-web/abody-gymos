@@ -4,6 +4,7 @@ import {
   countsAsMemberLineFollow,
   isTrialLineChannelKey,
   trialChannelKeyFromNotes,
+  trialIgSlugForChannel,
   trialIgStore,
   trialLineSourceTag,
 } from "./lineTrialChannel.ts";
@@ -34,5 +35,7 @@ describe("体験用LINEチャネル", () => {
     );
     assert.equal(trialIgStore("trial_shinjuku"), null);
     assert.equal(trialIgStore(""), null);
+    assert.equal(trialIgSlugForChannel("trial_ebisu"), "ebisu");
+    assert.equal(trialIgSlugForChannel("trial_ueno"), "ueno");
   });
 });

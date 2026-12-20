@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildTrialOfferButtonOnlyMessages,
   buildTrialOfferConfirmMessage,
   buildTrialOfferMessages,
   matchTrialOfferRecipient,
   parseTrialOfferSlot,
+  TRIAL_OFFER_OTHER_DATETIME_TEXT,
 } from "./trialOfferLine.ts";
 
 describe("trial offer line", () => {
@@ -108,5 +110,41 @@ describe("trial offer line", () => {
     const parsed = parseTrialOfferSlot(`tok|${startAt}|${endAt}|t`);
     assert.equal(parsed?.kind, "confirm");
     assert.equal(parsed?.test, true);
+  });
+
+  it("puts the other-datetime button after the slot cards", () => {
+    const messages = buildTrialOfferMessages({
+      text: "アンケートありがとうございます！体験の空き枠をお送りします😊",
+      storeName: "恵比寿店",
+      otherDatetimeUrl: "https://abody-gymos.vercel.app/trial-booking/ig/ebisu",
+      cards: [
+        {
+          dateLabel: "12月21日（月）",
+          timeLabel: "17:30〜18:30",
+          startAt: "2026-12-21T08:30:00.000Z",
+          endAt: "2026-12-21T09:30:00.000Z",
+        },
+      ],
+    });
+    assert.equal(messages.length, 3);
+    assert.equal((messages[0] as { type: string }).type, "text");
+    assert.equal((messages[1] as { type: string }).type, "flex");
+    const encoded = JSON.stringify(messages[2]);
+    assert.match(encoded, /別の日時を希望する/);
+    assert.match(encoded, /https:\/\/abody-gymos.vercel.app\/trial-booking\/ig\/ebisu/);
+    assert.match(encoded, new RegExp(TRIAL_OFFER_OTHER_DATETIME_TEXT));
+    assert.equal((messages[2] as { altText: string }).altText, "別の日時を希望する");
+  });
+
+  it("can send only the form button after the cards", () => {
+    const messages = buildTrialOfferButtonOnlyMessages(
+      "https://abody-gymos.vercel.app/trial-booking/ig/ueno",
+      "アンケートありがとうございます！体験の空き枠をお送りします😊"
+    );
+    assert.equal(messages.length, 1);
+    const encoded = JSON.stringify(messages[0]);
+    assert.match(encoded, /trial-booking\/ig\/ueno/);
+    assert.match(encoded, new RegExp(TRIAL_OFFER_OTHER_DATETIME_TEXT));
+    assert.equal((messages[0] as { altText: string }).altText, "アンケートありがとうございます！体験の空き枠をお送りします😊");
   });
 });
