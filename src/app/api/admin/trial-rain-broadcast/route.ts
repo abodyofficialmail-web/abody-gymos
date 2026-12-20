@@ -144,17 +144,36 @@ async function profilesFor(token: string, ids: string[]): Promise<NamedLineUser[
 async function knownLineUserIds(channel: TrialLineChannelKey): Promise<string[]> {
   const supabase = createSupabaseServiceClient();
   const source = `created_from=trial_line_${channel.slice("trial_".length)}`;
-  const [reservations, sessions] = await Promise.all([
-    supabase.from("reservations").select("notes").ilike("notes", `%${source}%`).limit(200),
-    supabase.from("line_sessions").select("user_id").limit(300),
-  ]);
   const ids = new Set<string>();
-  for (const row of reservations.data ?? []) {
-    const line = String(row.notes ?? "").match(/(?:^|\|)line=([^|]+)/)?.[1] ?? "";
-    if (line) ids.add(line);
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from("reservations")
+      .select("notes")
+      .ilike("notes", `%${source}%`)
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      const line = String(row.notes ?? "").match(/(?:^|\|)line=([^|]+)/)?.[1] ?? "";
+      if (line) ids.add(line);
+    }
+    if (!data || data.length < 1000) break;
   }
-  for (const row of sessions.data ?? []) {
-    if (row.user_id) ids.add(row.user_id);
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("line_sessions").select("user_id").range(from, from + 999);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      if (row.user_id) ids.add(row.user_id);
+    }
+    if (!data || data.length < 1000) break;
+  }
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("members").select("line_user_id").range(from, from + 999);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      const id = String(row.line_user_id ?? "").trim();
+      if (id) ids.add(id);
+    }
+    if (!data || data.length < 1000) break;
   }
   return [...ids];
 }
@@ -298,10 +317,18 @@ async function sendStore(channelKey: TrialLineChannelKey) {
   const namedFound: string[] = [];
   if (namedNames.length > 0 || memberIds.length > 0) {
     const followers = await listFollowerIds(token);
-    if (followers.error || followers.ids.length === 0) {
-      return { store, channel: channelKey, ok: false, error: "follower_list_unavailable" };
+    const candidateIds = followers.ids.length > 0 ? followers.ids : await knownLineUserIds(channelKey);
+    if (candidateIds.length === 0) {
+      return {
+        store,
+        channel: channelKey,
+        ok: false,
+        error: "follower_list_unavailable",
+        detail: followers.error ?? "no_known_ids",
+      };
     }
-    const people = await profilesFor(token, followers.ids);
+    const people = await profilesFor(token, candidateIds);
+    const followedIds = new Set(people.map((person) => person.id));
     for (const name of namedNames) {
       const matched = matchTrialOfferRecipient(people, name);
       if (!matched.ok) {
@@ -311,7 +338,7 @@ async function sendStore(channelKey: TrialLineChannelKey) {
       namedFound.push(matched.person.displayName);
     }
     for (const id of memberIds) {
-      if (!followers.ids.includes(id)) {
+      if (!followedIds.has(id)) {
         return { store, channel: channelKey, ok: false, error: "member_exclusion_not_followed" };
       }
       namedIds.add(id);
