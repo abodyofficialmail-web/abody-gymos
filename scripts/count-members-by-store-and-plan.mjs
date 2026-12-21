@@ -1,5 +1,5 @@
 /**
- * 上野・桜木町・恵比寿・新宿の入会中会員数とプラン別人数。
+ * 上野・桜木町・恵比寿・新宿の入会中・休会中の会員数とプラン別人数。
  * 公開ログには件数だけを出す。
  *
  *   node scripts/count-members-by-store-and-plan.mjs
@@ -121,7 +121,7 @@ async function main() {
   const byStore = Object.fromEntries(
     TARGET_STORE_NAMES.map((name) => [
       name,
-      { active: 0, hiatus: 0, withdrawn: 0, plans: emptyPlanCounts() },
+      { active: 0, hiatus: 0, withdrawn: 0, plans: emptyPlanCounts(), hiatusPlans: emptyPlanCounts() },
     ]),
   );
   const unmatchedStores = {};
@@ -137,24 +137,38 @@ async function main() {
     byStore[matched][status] += 1;
     if (status === "active") {
       byStore[matched].plans[resolvePlan(member)] += 1;
+    } else if (status === "hiatus") {
+      byStore[matched].hiatusPlans[resolvePlan(member)] += 1;
     }
   }
 
-  const totals = { active: 0, hiatus: 0, withdrawn: 0, plans: emptyPlanCounts() };
+  const totals = {
+    active: 0,
+    hiatus: 0,
+    withdrawn: 0,
+    plans: emptyPlanCounts(),
+    hiatusPlans: emptyPlanCounts(),
+  };
   for (const name of TARGET_STORE_NAMES) {
     totals.active += byStore[name].active;
     totals.hiatus += byStore[name].hiatus;
     totals.withdrawn += byStore[name].withdrawn;
     for (const plan of PLAN_ORDER) {
       totals.plans[plan] += byStore[name].plans[plan];
+      totals.hiatusPlans[plan] += byStore[name].hiatusPlans[plan];
     }
   }
+
+  const labeledPlans = (counts) =>
+    Object.fromEntries(
+      PLAN_ORDER.filter((plan) => counts[plan] > 0).map((plan) => [PLAN_LABELS[plan], counts[plan]]),
+    );
 
   const payload = {
     asOf: new Date().toISOString(),
     criteria: {
-      memberCount: "membership_status=active、または未設定時 is_active=true（入会中）",
-      plan: "入会中会員の membership_plan。未設定時は旧 plan 列（4/8/unlimited）を対応付け",
+      memberCount: "入会中と休会中を分けて集計。membership_status 未設定時は is_active で入会中/退会を判定",
+      plan: "membership_plan。未設定時は旧 plan 列（4/8/unlimited）を対応付け。入会中と休会中は別集計",
       stores: TARGET_STORE_NAMES,
     },
     stores: Object.fromEntries(
@@ -164,12 +178,8 @@ async function main() {
           active: byStore[name].active,
           hiatus: byStore[name].hiatus,
           withdrawn: byStore[name].withdrawn,
-          plans: Object.fromEntries(
-            PLAN_ORDER.filter((plan) => byStore[name].plans[plan] > 0).map((plan) => [
-              PLAN_LABELS[plan],
-              byStore[name].plans[plan],
-            ]),
-          ),
+          plans: labeledPlans(byStore[name].plans),
+          hiatusPlans: labeledPlans(byStore[name].hiatusPlans),
         },
       ]),
     ),
@@ -177,12 +187,8 @@ async function main() {
       active: totals.active,
       hiatus: totals.hiatus,
       withdrawn: totals.withdrawn,
-      plans: Object.fromEntries(
-        PLAN_ORDER.filter((plan) => totals.plans[plan] > 0).map((plan) => [
-          PLAN_LABELS[plan],
-          totals.plans[plan],
-        ]),
-      ),
+      plans: labeledPlans(totals.plans),
+      hiatusPlans: labeledPlans(totals.hiatusPlans),
     },
     unmatchedStoreMemberCounts: unmatchedStores,
   };
@@ -199,6 +205,14 @@ async function main() {
   for (const name of TARGET_STORE_NAMES) {
     const parts = PLAN_ORDER.filter((plan) => byStore[name].plans[plan] > 0).map(
       (plan) => `${PLAN_LABELS[plan]} ${byStore[name].plans[plan]}`,
+    );
+    console.log(`${name}: ${parts.join(" / ") || "なし"}`);
+  }
+
+  console.log("\n--- 店舗別 プラン人数（休会中） ---");
+  for (const name of TARGET_STORE_NAMES) {
+    const parts = PLAN_ORDER.filter((plan) => byStore[name].hiatusPlans[plan] > 0).map(
+      (plan) => `${PLAN_LABELS[plan]} ${byStore[name].hiatusPlans[plan]}`,
     );
     console.log(`${name}: ${parts.join(" / ") || "なし"}`);
   }
