@@ -331,6 +331,11 @@ export function MemberLabPage({
   const [weightOn, setWeightOn] = useState(weightReminderOn);
 
   useEffect(() => {
+    const next = new URLSearchParams(window.location.search).get("tab");
+    if (next === "karte" || next === "body" || next === "me") setTab(next);
+  }, []);
+
+  useEffect(() => {
     const id = "abody-lab-fonts";
     if (!document.getElementById(id)) {
       const link = document.createElement("link");
@@ -677,7 +682,7 @@ export function MemberLabPage({
                   新しく予約する
                 </a>
                 <a
-                  href="/member?classic=1"
+                  href="/member/reservations"
                   className="flex min-h-10 items-center justify-center rounded-xl border border-[#30454E] px-3 text-center text-sm font-semibold"
                 >
                   予約確認・変更
@@ -1058,8 +1063,7 @@ export function MemberLabPage({
                 通知とアカウント設定
               </button>
               <LinkRow href="/meal-log" label="食事パーソナル" />
-              <LinkRow href="/booking" label="予約ページ" />
-              <LinkRow href="/member?classic=1" label="いまのマイページ" />
+              <LinkRow href="/member/reservations" label="予約管理" />
               <a
                 href="/api/member/tickets/checkout?koma=1"
                 className="flex min-h-12 items-center rounded-2xl bg-[#192A35] px-4 text-sm font-semibold"
@@ -1075,7 +1079,7 @@ export function MemberLabPage({
               </button>
             </div>
             <p className="text-[11px] leading-relaxed text-[#91A6B0]">
-              この画面は SAK004 だけのテストです。予約の受付や変更は、いままでのページのままです。
+              この画面は SAK004 だけのテストです。予約の確認と変更は、予約管理から行います。
             </p>
           </div>
         ) : null}
@@ -1112,7 +1116,7 @@ export function MemberLabPage({
         <div className="mx-auto flex max-w-md">
           {navItem("home", "ホーム", Home)}
           <a
-            href="/booking"
+            href="/member/reservations"
             className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#91A6B0]"
           >
             <Calendar size={20} strokeWidth={1.8} />
