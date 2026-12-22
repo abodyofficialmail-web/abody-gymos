@@ -8,6 +8,8 @@ import timezone from "dayjs/plugin/timezone";
 import { resolveTrainerVisibilityPassActive } from "@/lib/trainerVisibilityPass";
 import { safeMemberNextPath } from "@/lib/memberNextPath";
 import { isMealPersonalStandaloneAccount } from "@/lib/memberMealPersonalRollout";
+import { isMemberLabPreview } from "@/lib/memberLabPreview";
+import { LabBottomNav } from "@/components/member/lab/LabBottomNav";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -492,7 +494,32 @@ export default function BookingPage() {
     [stores, selectedStoreId]
   );
 
-  const theme = useMemo(() => themeForStoreName(selectedStoreName), [selectedStoreName]);
+  const labSkin = isMemberLabPreview(memberCode);
+  const theme = useMemo(
+    () =>
+      labSkin
+        ? {
+            name: "unknown" as const,
+            label: "ABODY LAB",
+            accent: "#48E5B5",
+            accentSoft: "#223742",
+            accentBorder: "#48E5B5",
+            ok: "#48E5B5",
+            warn: "#E7C76B",
+            muted: "#91A6B0",
+          }
+        : themeForStoreName(selectedStoreName),
+    [labSkin, selectedStoreName]
+  );
+
+  useEffect(() => {
+    if (!labSkin) return;
+    const previous = document.body.style.background;
+    document.body.style.background = "#0E1922";
+    return () => {
+      document.body.style.background = previous;
+    };
+  }, [labSkin]);
 
   function validateMemberEmail(emailRaw: string): { ok: true; email: string } | { ok: false; message: string } {
     const email = String(emailRaw ?? "").trim();
@@ -806,6 +833,7 @@ export default function BookingPage() {
         reservationId: d.reservation.id,
         sessionType,
       });
+      if (labSkin) qs.set("lab", "1");
       window.location.href = "/booking/complete?" + qs.toString();
     } catch (e: any) {
       const payload = e?.payload as
@@ -896,9 +924,11 @@ export default function BookingPage() {
 
   const trainerPassBanner = (
     <div className="rounded-xl border border-line bg-white px-4 py-3 space-y-2">
-      <div className="text-xs text-ink-500">
-        {memberName || memberCode ? `${memberName || "会員"}（${memberCode || memberEmailInput}）` : "ログイン中"}
-      </div>
+      {labSkin ? null : (
+        <div className="text-xs text-ink-500">
+          {memberName || memberCode ? `${memberName || "会員"}（${memberCode || memberEmailInput}）` : "ログイン中"}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-[#F9FAFB] px-3 py-2">
         <div>
           {standaloneMeal ? (
@@ -973,7 +1003,7 @@ export default function BookingPage() {
 
   return (
     <main
-      className="mx-auto w-full max-w-[520px] px-5 py-6 space-y-5"
+      className={`mx-auto w-full max-w-[520px] px-5 py-6 space-y-5 ${labSkin ? "lab-booking pb-28 text-white" : ""}`}
       style={
         {
           ["--accent" as any]: theme.accent,
@@ -985,15 +1015,38 @@ export default function BookingPage() {
         } as React.CSSProperties
       }
     >
+      {labSkin ? (
+        <style>{`
+          .lab-booking { color: #fff; }
+          .lab-booking .bg-white, .lab-booking .bg-white\\/95 { background-color: #192A35 !important; }
+          .lab-booking .bg-\\[\\#F9FAFB\\], .lab-booking .bg-\\[\\#F3F4F6\\] { background-color: #223742 !important; }
+          .lab-booking .text-ink-900, .lab-booking .text-ink-700 { color: #fff !important; }
+          .lab-booking .text-ink-500 { color: #91A6B0 !important; }
+          .lab-booking .border-line { border-color: #30454E !important; }
+          .lab-booking .shadow-card { box-shadow: none !important; }
+          .lab-booking button.text-white, .lab-booking a.text-white { color: #0E1922 !important; }
+          .lab-booking input, .lab-booking select { background: #223742; color: #fff; }
+        `}</style>
+      ) : null}
+      {labSkin ? (
+        <div className="flex items-center justify-between">
+          <a href="/member/reservations" className="text-sm font-semibold text-[#48E5B5]">
+            予約管理へ戻る
+          </a>
+          <div className="text-[11px] font-semibold tracking-[0.16em] text-[#48E5B5]">ABODY LAB</div>
+        </div>
+      ) : null}
       {!authReady ? (
         <div className="rounded-2xl border border-line bg-white px-4 py-8 text-center text-sm text-ink-500">
           ログインを確認しています…
         </div>
       ) : mealBookingLocked ? (
         <section className="rounded-2xl border border-line bg-white p-5 space-y-3">
-          <div className="text-xs text-ink-500">
-            {memberName || "会員"}（{memberCode}）
-          </div>
+          {labSkin ? null : (
+            <div className="text-xs text-ink-500">
+              {memberName || "会員"}（{memberCode}）
+            </div>
+          )}
           <div className="text-base font-semibold">予約は、まだ開けません</div>
           <p className="text-sm leading-relaxed text-ink-500">
             食事の記録・目標・リマインドは無料です。トレーニングの予約は、パーソナルチケットを買ったあとに1回だけ開けます。
@@ -1559,6 +1612,7 @@ export default function BookingPage() {
       </div>
         </>
       )}
+      {labSkin ? <LabBottomNav active="reservations" /> : null}
     </main>
   );
 }
