@@ -1,6 +1,7 @@
 "use client";
 
 import { LabBottomNav } from "@/components/member/lab/LabBottomNav";
+import { LabError, LabPageSkeleton } from "@/components/member/lab/LabChrome";
 import {
   getMemberRescheduleEligibility,
   isCrossDayRescheduleDateDisabled,
@@ -93,9 +94,13 @@ export function LabBookingPage() {
   const nowIso = useMemo(() => DateTime.now().toISO() ?? new Date().toISOString(), [data]);
 
   async function loadSchedule() {
-    const res = await fetch("/api/member/lab-schedule", { cache: "no-store" });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    const res = await fetch("/api/member/lab-schedule", { cache: "no-store", signal: controller.signal }).finally(() =>
+      clearTimeout(timer)
+    );
     if (res.status === 401) {
-      window.location.replace("/login?next=/member/reservations");
+      window.location.replace("/login?lab=1&next=/member/reservations");
       return;
     }
     if (res.status === 404) {
@@ -128,7 +133,9 @@ export function LabBookingPage() {
     setLoading(true);
     loadSchedule()
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "予約を読み込めませんでした");
+        if (cancelled) return;
+        const aborted = e instanceof DOMException && e.name === "AbortError";
+        setError(aborted ? "読み込みが終わりませんでした" : e instanceof Error ? e.message : "予約を読み込めませんでした");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -324,6 +331,14 @@ export function LabBookingPage() {
   const changeCells = mondayCalendarCells(changeMonth);
   const slotCountByDate = new Map((changeDays ?? []).map((day) => [day.date, day.slotCount]));
 
+  if (error && !data) {
+    return <LabError message={error} onRetry={() => window.location.reload()} nav="reservations" />;
+  }
+
+  if (loading && !data) {
+    return <LabPageSkeleton title="予約管理" nav="reservations" />;
+  }
+
   return (
     <div className="min-h-screen bg-[#0E1922] text-white" style={{ fontFamily: '"Noto Sans JP", "Hiragino Sans", sans-serif' }}>
       <div className="mx-auto min-h-screen w-full max-w-md px-4 pb-28 pt-5">
@@ -466,7 +481,12 @@ export function LabBookingPage() {
                 <h2 className="text-sm font-semibold">今後の予約</h2>
                 <div className="text-xs font-semibold text-[#48E5B5]">{upcoming.length}件</div>
               </div>
-              {loading ? <p className="mt-3 text-sm text-[#91A6B0]">予約を読み込んでいます</p> : null}
+              {loading ? (
+                <div className="mt-3 space-y-2">
+                  <div className="h-24 animate-pulse rounded-2xl bg-[#223742]" />
+                  <div className="h-24 animate-pulse rounded-2xl bg-[#223742]" />
+                </div>
+              ) : null}
               {error ? <p className="mt-3 text-sm text-[#E7C76B]">{error}</p> : null}
               {!loading && !error && upcoming.length === 0 ? (
                 <div className="mt-2 rounded-2xl bg-[#192A35] px-4 py-4 text-sm text-[#91A6B0]">今後の予約はありません。</div>

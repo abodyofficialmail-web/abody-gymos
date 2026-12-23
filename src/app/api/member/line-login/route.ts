@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { setMemberIdCookie } from "../_cookies";
+import { labHintCookie } from "@/lib/memberLabSession";
+import { isMemberLabPreview } from "@/lib/memberLabPreview";
+import { cookies } from "next/headers";
 
 function json(body: any, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -17,7 +20,7 @@ export async function POST(request: Request) {
     const supabase = createSupabaseServiceClient();
     const { data: member, error } = await (supabase as any)
       .from("members")
-      .select("id, is_active")
+      .select("id, is_active, member_code")
       .eq("line_user_id", parsed.data.line_user_id)
       .maybeSingle();
 
@@ -34,6 +37,7 @@ export async function POST(request: Request) {
     }
 
     setMemberIdCookie(member.id);
+    cookies().set(labHintCookie(isMemberLabPreview(member.member_code)));
     return json({ ok: true, member_id: member.id }, 200);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

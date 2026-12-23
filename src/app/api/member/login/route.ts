@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 import { setMemberIdCookie } from "../_cookies";
+import { labHintCookie } from "@/lib/memberLabSession";
+import { isMemberLabPreview } from "@/lib/memberLabPreview";
+import { cookies } from "next/headers";
 import { canBookOrLogin } from "@/lib/memberMembershipStatus";
 
 function json(body: any, status = 200) {
@@ -12,6 +15,7 @@ type LoginMember = {
   is_active?: boolean | null;
   membership_status?: string | null;
   email?: string | null;
+  member_code?: string | null;
 };
 
 async function findLoginMember(
@@ -21,13 +25,13 @@ async function findLoginMember(
   if (params.member_code) {
     let { data: member, error } = await (supabase as any)
       .from("members")
-      .select("id, is_active, membership_status, email")
+      .select("id, is_active, membership_status, email, member_code")
       .eq("member_code", params.member_code)
       .maybeSingle();
     if (error && /membership_status/i.test(String(error.message ?? ""))) {
       const retry = await (supabase as any)
         .from("members")
-        .select("id, is_active, email")
+        .select("id, is_active, email, member_code")
         .eq("member_code", params.member_code)
         .maybeSingle();
       member = retry.data;
@@ -41,7 +45,7 @@ async function findLoginMember(
   const pattern = normalized.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
   const { data, error } = await (supabase as any)
     .from("members")
-    .select("id, is_active, membership_status, email")
+    .select("id, is_active, membership_status, email, member_code")
     .ilike("email", pattern)
     .limit(5);
   if (error) return "error";
@@ -84,6 +88,7 @@ export async function POST(request: Request) {
     }
 
     setMemberIdCookie(member.id);
+    cookies().set(labHintCookie(isMemberLabPreview(member.member_code)));
     return json({ ok: true, member_id: member.id }, 200);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
