@@ -18,6 +18,7 @@ import { MonthReport } from "@/components/member/lab/MonthReport";
 import { ShareStudio, type ShareDraft } from "@/components/member/lab/ShareStudio";
 import { Activity, Bell, Calendar, Check, ChevronLeft, ChevronRight, ClipboardList, Clock, Dumbbell, Home, Image as ImageIcon, Pencil, Share2, Trophy, User } from "lucide-react";
 import { DateTime } from "luxon";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 const TZ = "Asia/Tokyo";
@@ -295,7 +296,11 @@ export function MemberLabPage({
   nutritionLoading: boolean;
   progressReports: ReportItem[] | null;
 }) {
-  const [tab, setTab] = useState<TabId>("home");
+  const [tab, setTab] = useState<TabId>(() => {
+    if (typeof window === "undefined") return "home";
+    const next = new URLSearchParams(window.location.search).get("tab");
+    return next === "karte" || next === "body" || next === "me" ? next : "home";
+  });
   const [activity, setActivity] = useState<LabActivity | null>(null);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [activityLoading, setActivityLoading] = useState(true);
@@ -420,7 +425,7 @@ export function MemberLabPage({
 
   const logout = async () => {
     await fetch("/api/member/logout", { method: "POST" });
-    window.location.href = "/login";
+    window.location.href = "/login?lab=1";
   };
 
   const navItem = (id: TabId, label: string, icon: typeof Home) => {
@@ -995,13 +1000,13 @@ export function MemberLabPage({
       >
         <div className="mx-auto flex max-w-md">
           {navItem("home", "ホーム", Home)}
-          <a
+          <Link
             href="/member/reservations"
             className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#91A6B0]"
           >
             <Calendar size={20} strokeWidth={1.8} />
             予約
-          </a>
+          </Link>
           {navItem("karte", "カルテ", ClipboardList)}
           {navItem("body", "身体分析", Activity)}
           {navItem("me", "マイ情報", User)}

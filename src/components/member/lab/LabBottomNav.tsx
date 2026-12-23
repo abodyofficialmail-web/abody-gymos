@@ -1,4 +1,5 @@
 import { Activity, Calendar, ClipboardList, Home, User } from "lucide-react";
+import Link from "next/link";
 
 const ITEMS = [
   { id: "home", label: "ホーム", href: "/member", icon: Home },
@@ -19,7 +20,7 @@ export function LabBottomNav({ active }: { active: (typeof ITEMS)[number]["id"] 
           const Icon = item.icon;
           const on = item.id === active;
           return (
-            <a
+            <Link
               key={item.id}
               href={item.href}
               className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
@@ -28,7 +29,7 @@ export function LabBottomNav({ active }: { active: (typeof ITEMS)[number]["id"] 
             >
               <Icon size={20} strokeWidth={on ? 2.4 : 1.8} />
               {item.label}
-            </a>
+            </Link>
           );
         })}
       </div>
