@@ -9,6 +9,7 @@ import { isMemberLabPreview } from "@/lib/memberLabPreview";
 import {
   buildLabExerciseRecords,
   buildLabInsight,
+  summarizeLabPartDetails,
   summarizeLabParts,
   sumAttendedSessionMinutes,
   type LabNote,
@@ -171,6 +172,7 @@ export async function GET() {
       personalBestCount: records.filter((record) => record.updatedThisMonth).length,
       records,
       parts: summarizeLabParts(notes, nowIso),
+      partDetails: summarizeLabPartDetails(notes, nowIso),
       insight: buildLabInsight(records, visitCount),
       goals: {
         qualitative,

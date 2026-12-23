@@ -11,11 +11,13 @@ export type LabReportFacts = {
   visitGoal: number | null;
   goalRate: number | null;
   personalBestCount: number;
+  exerciseCount?: number;
   highlights: Array<{
     name: string;
     firstKg: number;
     monthMaxKg: number;
     priorBestKg: number | null;
+    prevMonthMaxKg?: number | null;
     growthKg: number;
     updated: boolean;
   }>;
@@ -43,10 +45,12 @@ export function allowedReportNumbers(facts: LabReportFacts): Set<string> {
   if (facts.totalMinutes != null) values.push(facts.totalMinutes);
   if (facts.visitGoal != null) values.push(facts.visitGoal);
   if (facts.goalRate != null) values.push(facts.goalRate);
+  if (facts.exerciseCount != null) values.push(facts.exerciseCount);
   for (const part of facts.parts) values.push(part.count);
   for (const row of facts.highlights) {
     values.push(row.firstKg, row.monthMaxKg, row.growthKg);
     if (row.priorBestKg != null) values.push(row.priorBestKg);
+    if (row.prevMonthMaxKg != null) values.push(row.prevMonthMaxKg);
   }
   for (const comment of facts.trainerComments) {
     for (const token of comment.match(/\d+(?:\.\d+)?/g) ?? []) values.push(Number(token));

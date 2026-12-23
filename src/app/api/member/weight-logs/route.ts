@@ -87,7 +87,12 @@ export async function GET(req: Request) {
 
     const today = tokyoTodayYmd();
     const [listed, nutrition] = await Promise.all([
-      listMemberWeightLogs(supabase, resolved.memberId, today),
+      listMemberWeightLogs(
+        supabase,
+        resolved.memberId,
+        today,
+        url.searchParams.get("range") === "all" ? null : undefined
+      ),
       loadNutrition(supabase, resolved.memberId),
     ]);
     if (!listed.ok) {
