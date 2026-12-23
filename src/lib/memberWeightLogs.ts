@@ -152,28 +152,32 @@ function isMissingBodyFatColumn(err: { message?: string } | null | undefined): b
 export async function listMemberWeightLogs(
   supabase: SupabaseClient,
   memberId: string,
-  today = tokyoTodayYmd()
+  today = tokyoTodayYmd(),
+  historyDays: number | null = WEIGHT_LOG_HISTORY_DAYS
 ): Promise<{ ok: true; logs: MemberWeightLogView[] } | { ok: false; error: string; missingTable?: boolean }> {
-  const from = DateTime.fromISO(today, { zone: WEIGHT_LOG_TZ })
-    .minus({ days: WEIGHT_LOG_HISTORY_DAYS })
-    .toFormat("yyyy-MM-dd");
-  const first = await supabase
+  const from =
+    historyDays == null
+      ? null
+      : DateTime.fromISO(today, { zone: WEIGHT_LOG_TZ }).minus({ days: historyDays }).toFormat("yyyy-MM-dd");
+  let firstQuery = supabase
     .from("member_weight_logs")
     .select("id, member_id, log_date, weight_kg, body_fat_pct, created_at, updated_at")
     .eq("member_id", memberId)
-    .gte("log_date", from)
     .lte("log_date", today)
     .order("log_date", { ascending: false });
+  if (from) firstQuery = firstQuery.gte("log_date", from);
+  const first = await firstQuery;
   let data: unknown = first.data;
   let error = first.error;
   if (error && isMissingBodyFatColumn(error)) {
-    const second = await supabase
+    let secondQuery = supabase
       .from("member_weight_logs")
       .select("id, member_id, log_date, weight_kg, created_at, updated_at")
       .eq("member_id", memberId)
-      .gte("log_date", from)
       .lte("log_date", today)
       .order("log_date", { ascending: false });
+    if (from) secondQuery = secondQuery.gte("log_date", from);
+    const second = await secondQuery;
     data = second.data;
     error = second.error;
   }

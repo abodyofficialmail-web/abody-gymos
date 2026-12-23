@@ -27,6 +27,7 @@ export type LabExerciseRecord = {
   bestKg: number;
   bestDate: string;
   priorBestKg: number | null;
+  prevMonthMaxKg: number | null;
   monthMaxKg: number | null;
   trainedThisMonth: boolean;
   updatedThisMonth: boolean;
@@ -62,17 +63,22 @@ function parsePartLine(content: string): string[] {
     .filter((part) => part && part !== "-" && part !== "その他");
 }
 
+function exerciseParts(name: string): string[] {
+  if (!name || name === "その他") return [];
+  const parts: string[] = [];
+  const primary = EXERCISE_PART.get(name);
+  if (primary) parts.push(primary);
+  if (GLUTE_EXERCISES.has(name) && !parts.includes("お尻")) parts.push("お尻");
+  return parts;
+}
+
 function partsFromNote(content: string): string[] {
   const listed = parsePartLine(content);
   const found = listed.length > 0 ? [...new Set(listed)] : [];
-  if (found.length === 0) {
-    for (const exercise of parseMenu(content)) {
-      const part = EXERCISE_PART.get(exercise.name);
-      if (part && !found.includes(part)) found.push(part);
-    }
-  }
   for (const exercise of parseMenu(content)) {
-    if (GLUTE_EXERCISES.has(exercise.name) && !found.includes("お尻")) found.push("お尻");
+    for (const part of exerciseParts(exercise.name)) {
+      if (!found.includes(part)) found.push(part);
+    }
   }
   return found;
 }
@@ -86,22 +92,136 @@ export function summarizeMonthParts(notes: LabNote[], monthKey: string, todayYmd
 }
 
 function countParts(notes: LabNote[], fromYmd: string, toYmd: string): LabPartCount[] {
-  const counts = new Map<string, number>();
-  for (const part of PART_ORDER) counts.set(part, 0);
+  const dates = new Map<string, Set<string>>();
+  for (const part of PART_ORDER) dates.set(part, new Set());
   for (const note of notes) {
     const ymd = ymdOf(note.date);
     if (!ymd || ymd < fromYmd || ymd > toYmd) continue;
     for (const part of partsFromNote(String(note.content ?? ""))) {
-      if (!counts.has(part)) counts.set(part, 0);
-      counts.set(part, (counts.get(part) ?? 0) + 1);
+      if (!dates.has(part)) dates.set(part, new Set());
+      dates.get(part)!.add(ymd);
     }
   }
   const known = new Set<string>(PART_ORDER);
-  const ordered = PART_ORDER.map((part) => ({ part, count: counts.get(part) ?? 0 }));
-  const extra = [...counts.entries()]
-    .filter(([part, count]) => !known.has(part) && count > 0)
-    .map(([part, count]) => ({ part, count }));
+  const ordered = PART_ORDER.map((part) => ({ part, count: dates.get(part)?.size ?? 0 }));
+  const extra = [...dates.entries()]
+    .filter(([part, set]) => !known.has(part) && set.size > 0)
+    .map(([part, set]) => ({ part, count: set.size }));
   return [...ordered, ...extra];
+}
+
+export type LabExerciseHit = { name: string; count: number; lastDate: string };
+
+export type LabPartDetail = {
+  part: string;
+  count: number;
+  lastDate: string | null;
+  exercises: LabExerciseHit[];
+};
+
+export type LabPartDetailPeriod = {
+  parts: LabPartDetail[];
+  unclassified: LabExerciseHit[];
+  recorded: boolean;
+};
+
+export type LabPartDetailSummary = {
+  thisWeek: LabPartDetailPeriod;
+  thisMonth: LabPartDetailPeriod;
+  lastMonth: LabPartDetailPeriod;
+};
+
+
+function detailPeriod(notes: LabNote[], fromYmd: string, toYmd: string): LabPartDetailPeriod {
+  const partDates = new Map<string, Set<string>>();
+  const exerciseDates = new Map<string, Map<string, Set<string>>>();
+  const unclassifiedDates = new Map<string, Set<string>>();
+  for (const part of PART_ORDER) {
+    partDates.set(part, new Set());
+    exerciseDates.set(part, new Map());
+  }
+  let recorded = false;
+  for (const note of notes) {
+    const ymd = ymdOf(note.date);
+    if (!ymd || ymd < fromYmd || ymd > toYmd) continue;
+    const content = String(note.content ?? "");
+    const parts = partsFromNote(content);
+    const exercises = parseMenu(content);
+    if (parts.length === 0 && exercises.length === 0 && !content.includes("【本日のトレーニング内容】")) continue;
+    recorded = true;
+    for (const part of parts) {
+      if (!partDates.has(part)) partDates.set(part, new Set());
+      partDates.get(part)!.add(ymd);
+    }
+    for (const exercise of exercises) {
+      const mapped = exerciseParts(exercise.name);
+      if (mapped.length === 0) {
+        if (!unclassifiedDates.has(exercise.name)) unclassifiedDates.set(exercise.name, new Set());
+        unclassifiedDates.get(exercise.name)!.add(ymd);
+        continue;
+      }
+      for (const part of mapped) {
+        if (!partDates.has(part)) partDates.set(part, new Set());
+        partDates.get(part)!.add(ymd);
+        if (!exerciseDates.has(part)) exerciseDates.set(part, new Map());
+        const byName = exerciseDates.get(part)!;
+        if (!byName.has(exercise.name)) byName.set(exercise.name, new Set());
+        byName.get(exercise.name)!.add(ymd);
+      }
+    }
+  }
+  const hits = (sets: Map<string, Set<string>>): LabExerciseHit[] =>
+    [...sets.entries()]
+      .map(([name, dates]) => ({
+        name,
+        count: dates.size,
+        lastDate: [...dates].sort().at(-1) ?? "",
+      }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "ja"));
+  const parts = PART_ORDER.map((part) => {
+    const dates = partDates.get(part) ?? new Set<string>();
+    return {
+      part,
+      count: dates.size,
+      lastDate: [...dates].sort().at(-1) ?? null,
+      exercises: hits(exerciseDates.get(part) ?? new Map()),
+    };
+  });
+  return { parts, unclassified: hits(unclassifiedDates), recorded };
+}
+
+export function summarizeLabPartDetails(notes: LabNote[], nowIso: string): LabPartDetailSummary {
+  const now = DateTime.fromISO(nowIso).setZone(TZ);
+  const today = now.toISODate() ?? "";
+  const weekStart = now.startOf("week").toISODate() ?? today;
+  const monthStart = now.startOf("month");
+  const lastMonthStart = monthStart.minus({ months: 1 });
+  const lastMonthEnd = monthStart.minus({ days: 1 }).toISODate() ?? "";
+  return {
+    thisWeek: detailPeriod(notes, weekStart, today),
+    thisMonth: detailPeriod(notes, monthStart.toISODate() ?? today, today),
+    lastMonth: detailPeriod(notes, lastMonthStart.toISODate() ?? "", lastMonthEnd),
+  };
+}
+
+export function buildPartInsight(period: LabPartDetailPeriod): string | null {
+  if (!period.recorded) return null;
+  const trained = period.parts.filter((part) => part.count > 0).sort((a, b) => b.count - a.count);
+  if (trained.length === 0) {
+    return period.unclassified.length > 0
+      ? "トレーニングの記録はありますが、部位に分けられない種目は未分類として、回数0の部位とは別に見ています。"
+      : "この期間の部位記録はまだありません。";
+  }
+  const topText = trained
+    .slice(0, 3)
+    .map((part) => `${part.part === "腹筋" ? "腹部・体幹" : part.part}が${part.count}日`)
+    .join("、");
+  const missing = period.parts.filter((part) => part.count === 0 && ["胸", "背中", "肩", "脚"].includes(part.part));
+  const missingText =
+    missing.length > 0 ? `${missing.map((part) => part.part).join("、")}は、この期間の記録がまだありません。` : "";
+  const unclassifiedText =
+    period.unclassified.length > 0 ? "部位に分けられない種目は、未分類として別に数えています。" : "";
+  return `この期間は${topText}の記録があります。色は筋肉の発達ではなく、記録に残った実施日数です。${missingText}${unclassifiedText}`;
 }
 
 export function summarizeLabParts(notes: LabNote[], nowIso: string): LabPartSummary {
@@ -147,6 +267,9 @@ export function buildLabExerciseRecords(notes: LabNote[], monthKey: string): Lab
     }
     const prior = points.filter((point) => point.date < `${monthKey}-01`);
     const priorBestKg = prior.length > 0 ? Math.max(...prior.map((point) => point.kg)) : null;
+    const prevMonthKey = DateTime.fromISO(`${monthKey}-01`, { zone: TZ }).minus({ months: 1 }).toFormat("yyyy-MM");
+    const prevMonthPoints = points.filter((point) => point.date.startsWith(`${prevMonthKey}-`));
+    const prevMonthMaxKg = prevMonthPoints.length > 0 ? Math.max(...prevMonthPoints.map((point) => point.kg)) : null;
     const monthPoints = points.filter((point) => point.date.startsWith(`${monthKey}-`));
     const monthMax = monthPoints.length > 0 ? Math.max(...monthPoints.map((point) => point.kg)) : null;
     const growthKg = round1(latest.kg - first.kg);
@@ -160,6 +283,7 @@ export function buildLabExerciseRecords(notes: LabNote[], monthKey: string): Lab
       bestKg: best.kg,
       bestDate: best.date,
       priorBestKg,
+      prevMonthMaxKg,
       monthMaxKg: monthMax,
       trainedThisMonth: monthPoints.length > 0,
       updatedThisMonth: priorBestKg != null && monthMax != null && monthMax > priorBestKg,
