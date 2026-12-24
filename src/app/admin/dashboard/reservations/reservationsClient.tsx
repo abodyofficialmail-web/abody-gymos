@@ -84,8 +84,33 @@ type DayBreakItem = {
   startMs: number;
 };
 
+/** trainer_events（撮影などの予定）。予約一覧のタイムラインに混ぜて表示する */
+type TrainerEventRow = {
+  id: string;
+  store_id: string;
+  trainer_id: string;
+  event_date: string;
+  start_local: string;
+  end_local: string;
+  title: string;
+  notes?: string | null;
+  block_booking: boolean;
+};
+
+type DayEventItem = {
+  key: string;
+  title: string;
+  notes: string | null;
+  trainer_name: string;
+  start_time: string;
+  end_time: string;
+  block_booking: boolean;
+  startMs: number;
+};
+
 type DayTimelineEntry =
   | { kind: "reservation"; sort: number; r: ReservationRow }
+  | { kind: "event"; sort: number; e: DayEventItem }
   | { kind: "break"; sort: number; b: DayBreakItem }
   | { kind: "open"; sort: number; slot: OpenSlotDto; reports: OpenSlotTaskReport[] }
   | { kind: "task"; sort: number; report: OpenSlotTaskReport };
@@ -361,6 +386,9 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
     null
   );
 
+  /** 選択日・選択店舗の予定（撮影など）。取得失敗時は予定なし扱い */
+  const [dayEvents, setDayEvents] = useState<TrainerEventRow[]>([]);
+
   /** 選択日の会員向け：体型写真の月一撮影ステータス */
   const [bodyPhotoStatusByMember, setBodyPhotoStatusByMember] = useState<Record<string, BodyPhotoStatusRow>>(
     {}
@@ -573,6 +601,26 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
   useEffect(() => {
     void loadDayShiftsForSelectedDate();
   }, [loadDayShiftsForSelectedDate]);
+
+  useEffect(() => {
+    if (!selectedYmd || !selectedStoreId) {
+      setDayEvents([]);
+      return;
+    }
+    let cancelled = false;
+    const qs = new URLSearchParams({ date: selectedYmd, store_id: selectedStoreId });
+    apiGet<{ events: TrainerEventRow[] }>(`/api/trainer-events?${qs.toString()}`)
+      .then((d) => {
+        if (!cancelled) setDayEvents(d.events ?? []);
+      })
+      .catch(() => {
+        // 予定は補助表示のため、失敗しても予約・休憩の一覧は維持する
+        if (!cancelled) setDayEvents([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedYmd, selectedStoreId]);
 
   useEffect(() => {
     setErr(null);
@@ -1142,12 +1190,45 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
     return out;
   }, [dayShiftsByStore, selectedYmd]);
 
+  const dayEventItems = useMemo((): DayEventItem[] => {
+    if (!selectedYmd) return [];
+    const trainerNameById = new Map<string, string>();
+    for (const block of dayShiftsByStore ?? []) {
+      for (const sh of block.shifts) {
+        if (sh.trainer_id && sh.trainer_name) trainerNameById.set(sh.trainer_id, sh.trainer_name);
+      }
+    }
+    for (const t of operatorTrainers) {
+      if (t.id && t.display_name && !trainerNameById.has(t.id)) trainerNameById.set(t.id, t.display_name);
+    }
+    return dayEvents
+      .filter((e) => e.event_date === selectedYmd)
+      .map((e) => {
+        const startTime = String(e.start_local ?? "").slice(0, 5);
+        const endTime = String(e.end_local ?? "").slice(0, 5);
+        const startDt = DateTime.fromFormat(`${selectedYmd} ${startTime}`, "yyyy-MM-dd HH:mm", { zone: TZ });
+        return {
+          key: `event-${e.id}`,
+          title: String(e.title ?? "").trim() || "予定",
+          notes: e.notes?.trim() ? e.notes.trim() : null,
+          trainer_name: trainerNameById.get(e.trainer_id) ?? "",
+          start_time: startTime,
+          end_time: endTime,
+          block_booking: Boolean(e.block_booking),
+          startMs: startDt.isValid ? startDt.toMillis() : Number.MAX_SAFE_INTEGER,
+        };
+      });
+  }, [dayEvents, dayShiftsByStore, operatorTrainers, selectedYmd]);
+
   const dayTimeline = useMemo((): DayTimelineEntry[] => {
     const entries: DayTimelineEntry[] = [];
     const sameSlot = (a: string, b: string) => Math.abs(DateTime.fromISO(a).toMillis() - DateTime.fromISO(b).toMillis()) < 2000;
     const openList = showOpenSlotColumn ? (openSlots ?? []) : [];
     for (const r of selectedDayRows) {
       entries.push({ kind: "reservation", sort: DateTime.fromISO(r.start_at).toMillis(), r });
+    }
+    for (const e of dayEventItems) {
+      entries.push({ kind: "event", sort: e.startMs, e });
     }
     for (const b of dayBreakItems) {
       entries.push({ kind: "break", sort: b.startMs, b });
@@ -1164,10 +1245,11 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
       if (openList.some((slot) => sameSlot(slot.start_at, report.slot_start_at))) continue;
       entries.push({ kind: "task", sort: DateTime.fromISO(report.slot_start_at).toMillis(), report });
     }
-    const kindOrder = (kind: DayTimelineEntry["kind"]) => (kind === "break" ? 0 : kind === "reservation" ? 1 : kind === "open" ? 2 : 3);
+    const kindOrder = (kind: DayTimelineEntry["kind"]) =>
+      kind === "event" ? 0 : kind === "break" ? 1 : kind === "reservation" ? 2 : kind === "open" ? 3 : 4;
     entries.sort((a, b) => a.sort - b.sort || kindOrder(a.kind) - kindOrder(b.kind));
     return entries;
-  }, [selectedDayRows, dayBreakItems, openSlots, slotReports, showOpenSlotColumn]);
+  }, [selectedDayRows, dayEventItems, dayBreakItems, openSlots, slotReports, showOpenSlotColumn]);
 
   return (
     <div className="space-y-3">
@@ -1407,12 +1489,36 @@ export function ReservationsClient({ initialStores = [] }: { initialStores?: Sto
 
           {rows !== null && dayShiftsByStore !== null && (!showOpenSlotColumn || openSlots !== null) && dayTimeline.length === 0 ? (
             <div className="text-sm text-slate-600">
-              {showOpenSlotColumn ? "この日の予約・休憩・空き枠はありません。" : "この日の予約・休憩はありません。"}
+              {showOpenSlotColumn ? "この日の予約・予定・休憩・空き枠はありません。" : "この日の予約・予定・休憩はありません。"}
             </div>
           ) : null}
 
           <div className="grid gap-2">
             {dayTimeline.map((entry) => {
+              if (entry.kind === "event") {
+                const e = entry.e;
+                return (
+                  <div
+                    key={e.key}
+                    className="rounded-2xl border border-violet-300 bg-violet-50 p-4 shadow-sm"
+                    style={{ borderLeftWidth: 6, borderLeftColor: "#7C3AED" }}
+                  >
+                    <div className="text-sm font-bold text-violet-950">
+                      {e.start_time}〜{e.end_time}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-violet-950">📌 {e.title}</span>
+                      {e.block_booking ? (
+                        <span className="rounded-md bg-violet-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          予約ブロック中
+                        </span>
+                      ) : null}
+                    </div>
+                    {e.trainer_name ? <div className="mt-1 text-xs text-violet-900">{e.trainer_name}</div> : null}
+                    {e.notes ? <div className="mt-1 whitespace-pre-line text-xs text-violet-900">{e.notes}</div> : null}
+                  </div>
+                );
+              }
               if (entry.kind === "break") {
                 const b = entry.b;
                 return (
