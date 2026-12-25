@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
  * 2027-01 東京4店舗のシフト（恵比寿・上野・新宿・桜木町）
  *
  * 福岡は触らない。11月・12月の正本は変えない。
- * 基本は同時1人。上野の1/10だけ、ひろむとたけはるの2ブース。
+ * 基本は同時1人。上野の1/10だけ、ひろむとたけはるの2ブース。休憩はトレーナー別ルール。新宿の18:30–19:30には休憩を入れない。
  * --apply は status=draft。会員画面は下書きを出さない。
  * 1月の東京4店舗に予約が1件でもあれば書き込まない。
  * 今回の保存では --apply も予約公開もしていない。
@@ -220,10 +220,6 @@ function weekday(date) {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
-function breakCovers(start, end, breakStart, breakEnd) {
-  return mins(start) <= mins(breakStart) && mins(end) >= mins(breakEnd);
-}
-
 function hhmmss(total) {
   const h = Math.floor(total / 60);
   const m = total % 60;
@@ -237,70 +233,170 @@ function bookableSlotStarts(start, end) {
   return slots;
 }
 
-function centerBreak(slots) {
-  if (slots.length === 0) return null;
-  const t = slots[Math.floor(slots.length / 2)];
-  return { start: hhmmss(t), end: hhmmss(t + 30) };
+const SHINJUKU_NO_BREAK_START = 18 * 60 + 30;
+const SHINJUKU_NO_BREAK_END = 19 * 60 + 30;
+
+function breakWindow(startMin) {
+  return { start: hhmmss(startMin), end: hhmmss(startMin + 30) };
 }
 
-function centeredSegmentBreaks(start, end) {
+function hitsShinjukuNoBreak(storeName, breakStartMin) {
+  if (storeName !== "新宿") return false;
+  return breakStartMin < SHINJUKU_NO_BREAK_END && breakStartMin + 30 > SHINJUKU_NO_BREAK_START;
+}
+
+function breakCountForSegment(trainerName, start, end, split, party) {
+  if (party) return 0;
+  const span = hours(start, end);
+  if (EMPLOYEES.has(trainerName)) {
+    if (split) return 0;
+    return span >= 6.5 ? 2 : 0;
+  }
+  if (trainerName === "ひろむ" && split) return 1;
+  if (split) return span >= 2.5 ? 1 : 0;
+  if (span >= 5 && span <= 6) return 1;
+  if (span > 6) return 2;
+  return 0;
+}
+
+function hiromuSplitBreak(start, end) {
   const slots = bookableSlotStarts(start, end);
-  if (slots.length === 0) return [];
-  if (mins(start) >= 16 * 60) {
-    const one = centerBreak(slots);
-    return one ? [one] : [];
-  }
-  if (mins(end) > 16 * 60 && slots.length >= 2) {
-    const mid = Math.floor(slots.length / 2);
-    return [centerBreak(slots.slice(0, mid)), centerBreak(slots.slice(mid))].filter(Boolean);
-  }
-  const one = centerBreak(slots);
-  return one ? [one] : [];
+  if (mins(start) <= 12 * 60 && mins(end) >= 12 * 60 + 30) return [breakWindow(12 * 60)];
+  if (mins(start) <= 20 * 60 && mins(end) >= 20 * 60 + 30) return [breakWindow(20 * 60)];
+  return placeBreaksAfterWork(start, end, 1, null, slots);
 }
 
-function twoCenteredBreaks(start, end) {
-  const slots = bookableSlotStarts(start, end);
-  if (slots.length < 2) return [];
-  const mid = Math.floor(slots.length / 2);
-  return [centerBreak(slots.slice(0, mid)), centerBreak(slots.slice(mid))].filter(Boolean);
+function placeBreaksAfterWork(start, end, count, storeName, slots = bookableSlotStarts(start, end)) {
+  if (count <= 0 || slots.length === 0) return [];
+  const candidates = [];
+  const workChoices = [4, 5];
+  if (count === 1) {
+    for (const before of workChoices) {
+      if (before >= slots.length) continue;
+      const breakStart = slots[before];
+      if (hitsShinjukuNoBreak(storeName, breakStart)) continue;
+      const after = slots.length - before - 1;
+      if (after < 1) continue;
+      candidates.push({
+        starts: [breakStart],
+        score: Math.abs(before - after) + (before === 4 || before === 5 ? 0 : 10),
+      });
+    }
+  } else {
+    for (const first of workChoices) {
+      for (const second of workChoices) {
+        const firstIndex = first;
+        const secondIndex = first + 1 + second;
+        if (secondIndex >= slots.length) continue;
+        const firstStart = slots[firstIndex];
+        const secondStart = slots[secondIndex];
+        if (hitsShinjukuNoBreak(storeName, firstStart) || hitsShinjukuNoBreak(storeName, secondStart)) continue;
+        const after = slots.length - secondIndex - 1;
+        if (after < 1) continue;
+        const stretches = [first, second, after];
+        const spread = Math.max(...stretches) - Math.min(...stretches);
+        candidates.push({
+          starts: [firstStart, secondStart],
+          score: spread + (after < 2 ? 3 : 0),
+        });
+      }
+    }
+  }
+  if (candidates.length === 0) {
+    for (let i = 1; i < slots.length - 1; i++) {
+      if (hitsShinjukuNoBreak(storeName, slots[i])) continue;
+      if (count === 1) {
+        candidates.push({ starts: [slots[i]], score: Math.abs(i - (slots.length - i - 1)) + 20 });
+        continue;
+      }
+      for (let j = i + 2; j < slots.length - 1; j++) {
+        if (hitsShinjukuNoBreak(storeName, slots[j])) continue;
+        candidates.push({ starts: [slots[i], slots[j]], score: 40 + Math.abs(j - i - 5) });
+      }
+    }
+  }
+  candidates.sort((a, b) => a.score - b.score || a.starts[0] - b.starts[0]);
+  const chosen = candidates[0];
+  if (!chosen) throw new Error(`休憩を置けません: ${start}-${end} ${storeName ?? ""}`);
+  return chosen.starts.map((t) => breakWindow(t));
 }
 
-function isTenToOne(start, end) {
-  return start === "10:00" && end === "13:00";
+function breaksForSegment(row, split) {
+  const start = row.start_local.slice(0, 5);
+  const end = row.end_local.slice(0, 5);
+  const count = breakCountForSegment(row.trainer_name, start, end, split, row.party);
+  if (count === 0) return [];
+  if (row.trainer_name === "ひろむ" && split) return hiromuSplitBreak(start, end);
+  return placeBreaksAfterWork(start, end, count, row.store_name);
 }
 
-function breaksForShift(trainerName, start, end, party) {
-  if (party) return [];
-  if (trainerName === "ひろむ") {
-    if (isTenToOne(start, end)) return [{ start: "11:30:00", end: "12:00:00" }];
-    const breaks = [];
-    if (breakCovers(start, end, "12:30", "13:00")) breaks.push({ start: "12:30:00", end: "13:00:00" });
-    if (breakCovers(start, end, "20:00", "20:30")) breaks.push({ start: "20:00:00", end: "20:30:00" });
-    return breaks;
+function staggerSharedBoothBreaks(rows) {
+  const pair = rows.filter((r) => r.store_name === "上野" && r.shift_date === "2027-01-10" && !r.party);
+  if (pair.length !== 2) return;
+  const [first, second] = pair.slice().sort((a, b) => a.trainer_name.localeCompare(b.trainer_name, "ja"));
+  const occupied = new Set((first.breaks ?? []).map((b) => mins(b.start)));
+  second.breaks = (second.breaks ?? []).map((b) => {
+    let start = mins(b.start);
+    if (!occupied.has(start)) return b;
+    const slots = bookableSlotStarts(second.start_local, second.end_local);
+    const moved = [start + 30, start - 30].find(
+      (t) => slots.includes(t) && !occupied.has(t) && t !== slots[0] && t !== slots[slots.length - 1],
+    );
+    return moved == null ? b : breakWindow(moved);
+  });
+  second.break_minutes = second.breaks.reduce((sum, b) => sum + (mins(b.end) - mins(b.start)), 0);
+}
+
+function gapBreakNote(segs) {
+  if (segs.length < 2 || segs[0].party) return null;
+  const sorted = segs.slice().sort((a, b) => mins(a.start_local) - mins(b.start_local));
+  const gaps = [];
+  for (let i = 0; i + 1 < sorted.length; i++) {
+    const gapStart = sorted[i].end_local.slice(0, 5);
+    const gapEnd = sorted[i + 1].start_local.slice(0, 5);
+    const gapMin = mins(gapEnd) - mins(gapStart);
+    if (gapMin <= 0) continue;
+    gaps.push({
+      start: gapStart,
+      end: gapEnd,
+      gapMinutes: gapMin,
+      countedWorkMinutes: 60,
+      breakMinutes: Math.max(0, gapMin - 60),
+    });
   }
-  if (trainerName === "ゆうと" || trainerName === "たけはる") {
-    if (hours(start, end) < 7) return [];
-    return twoCenteredBreaks(start, end);
-  }
-  if (trainerName === "せいや" || trainerName === "りょう") return centeredSegmentBreaks(start, end);
-  return [];
+  return gaps;
 }
 
 function rowsFromShifts() {
-  return SHIFTS.map(([shift_date, start, end, trainer_name, store_name]) => {
+  const rows = SHIFTS.map(([shift_date, start, end, trainer_name, store_name]) => {
     const party = shift_date === PARTY_DATE && trainer_name !== "りょう";
-    const breaks = breaksForShift(trainer_name, start, end, party);
     return {
       shift_date,
       start_local: `${start}:00`,
       end_local: `${end}:00`,
       trainer_name,
       store_name,
-      breaks,
-      break_minutes: breaks.reduce((sum, b) => sum + (mins(b.end) - mins(b.start)), 0),
+      breaks: [],
+      break_minutes: 0,
       party,
     };
   });
+  const byDay = new Map();
+  for (const row of rows) {
+    const key = `${row.trainer_name}|${row.shift_date}`;
+    if (!byDay.has(key)) byDay.set(key, []);
+    byDay.get(key).push(row);
+  }
+  for (const segs of byDay.values()) {
+    const split = segs.length >= 2 && !segs[0].party;
+    for (const row of segs) {
+      row.breaks = breaksForSegment(row, split);
+      row.break_minutes = row.breaks.reduce((sum, b) => sum + (mins(b.end) - mins(b.start)), 0);
+      row.gapBreaks = gapBreakNote(segs);
+    }
+  }
+  staggerSharedBoothBreaks(rows);
+  return rows;
 }
 
 function countSlots(rows) {
@@ -511,20 +607,55 @@ function validate(rows) {
     }
   }
 
+  const byTrainerDayForBreaks = new Map();
   for (const r of rows) {
-    if (r.party) continue;
-    if (r.trainer_name === "せいや" || r.trainer_name === "りょう") {
-      const startMin = mins(r.start_local);
-      const endMin = mins(r.end_local);
-      const expected = startMin < 16 * 60 && endMin > 16 * 60 ? 2 : 1;
+    const k = `${r.trainer_name}|${r.shift_date}`;
+    if (!byTrainerDayForBreaks.has(k)) byTrainerDayForBreaks.set(k, []);
+    byTrainerDayForBreaks.get(k).push(r);
+  }
+  for (const segs of byTrainerDayForBreaks.values()) {
+    const split = segs.length >= 2 && !segs[0].party;
+    for (const r of segs) {
+      const start = r.start_local.slice(0, 5);
+      const end = r.end_local.slice(0, 5);
+      const expected = breakCountForSegment(r.trainer_name, start, end, split, r.party);
       if ((r.breaks ?? []).length !== expected) {
         errors.push(`${r.trainer_name}の休憩回数が${expected}ではありません: ${r.shift_date} ${r.start_local} ${(r.breaks ?? []).length}`);
       }
+      for (const b of r.breaks ?? []) {
+        if (mins(b.end) - mins(b.start) !== 30) {
+          errors.push(`休憩が30分ではありません: ${r.trainer_name} ${r.shift_date} ${b.start}`);
+        }
+        if (mins(b.start) < mins(r.start_local) || mins(b.end) > mins(r.end_local)) {
+          errors.push(`休憩がシフト外です: ${r.trainer_name} ${r.shift_date} ${b.start}`);
+        }
+        if (hitsShinjukuNoBreak(r.store_name, mins(b.start))) {
+          errors.push(`新宿の18:30–19:30に休憩があります: ${r.trainer_name} ${r.shift_date} ${b.start}`);
+        }
+      }
+      if (r.trainer_name === "ひろむ" && split && !r.party) {
+        const starts = (r.breaks ?? []).map((b) => b.start.slice(0, 5));
+        if (mins(start) <= 12 * 60 && mins(end) >= 12 * 60 + 30 && !starts.includes("12:00")) {
+          errors.push(`ひろむの中抜け日前半休憩が12:00ではありません: ${r.shift_date}`);
+        }
+        if (mins(start) <= 20 * 60 && mins(end) >= 20 * 60 + 30 && !starts.includes("20:00")) {
+          errors.push(`ひろむの中抜け日後半休憩が20:00ではありません: ${r.shift_date}`);
+        }
+      }
+      if (EMPLOYEES.has(r.trainer_name) && split && (r.breaks ?? []).length !== 0) {
+        errors.push(`社員の中抜け日に休憩があります: ${r.trainer_name} ${r.shift_date}`);
+      }
     }
-    if (r.trainer_name === "ゆうと" || r.trainer_name === "たけはる") {
-      const expected = hours(r.start_local, r.end_local) >= 7 ? 2 : 0;
-      if ((r.breaks ?? []).length !== expected) {
-        errors.push(`${r.trainer_name}の休憩回数が${expected}ではありません: ${r.shift_date} ${r.start_local} ${(r.breaks ?? []).length}`);
+  }
+
+  const uenoJan10 = rows.filter((r) => r.store_name === "上野" && r.shift_date === "2027-01-10");
+  if (uenoJan10.length === 2) {
+    const [a, b] = uenoJan10;
+    for (const left of a.breaks ?? []) {
+      for (const right of b.breaks ?? []) {
+        if (mins(left.start) < mins(right.end) && mins(left.end) > mins(right.start)) {
+          errors.push(`上野1/10の休憩が重なっています: ${left.start}`);
+        }
       }
     }
   }
@@ -824,6 +955,23 @@ async function main() {
       社員: "ゆうと・たけはる。休憩は勤務から外す。中抜けがある日は実時間を足さず1時間だけ加算する",
       給与: "時間×時給はシフトの実時間。分割ボーナスは同じ日の間隔が3時間以上のとき時給1時間分。時間カウントとは別",
     },
+    breakRules: {
+      ゆうとたけはる: "中抜け日は前半・後半に休憩を入れない。中抜けは1時間だけ勤務、残りは休憩。中抜けなしで6時間半以上なら、4〜5枠のあとに30分休憩を2回",
+      りょうせいや: "中抜け日は前半・後半に30分ずつ。中抜けなしは4〜5枠のあとに30分を2回。5〜6時間は30分を1回。中抜けは1時間だけ勤務、残りは休憩",
+      ひろむ: "中抜け日は12:00–12:30と20:00–20:30。中抜けなしは4〜5枠のあとに30分を2回。5〜6時間は30分を1回。中抜けは1時間だけ勤務、残りは休憩",
+      新宿: "18:30–19:30は全トレーナー休憩なし",
+      中抜け: "シフトのあいだは予約枠を出さない。時間カウントでは1時間だけ勤務にする",
+    },
+    breaks: rows
+      .filter((r) => !r.party)
+      .map((r) => ({
+        date: r.shift_date,
+        trainer: r.trainer_name,
+        store: r.store_name,
+        shift: `${r.start_local.slice(0, 5)}-${r.end_local.slice(0, 5)}`,
+        breaks: (r.breaks ?? []).map((b) => `${b.start.slice(0, 5)}-${b.end.slice(0, 5)}`),
+        gapBreaks: r.gapBreaks,
+      })),
     calendar: calendar(rows),
   };
   console.log(JSON.stringify(summary, null, 2));
