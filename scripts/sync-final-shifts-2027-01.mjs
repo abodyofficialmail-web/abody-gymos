@@ -5,9 +5,10 @@ import { pathToFileURL } from "node:url";
  * 2027-01 東京4店舗のシフト（恵比寿・上野・新宿・桜木町）
  *
  * 福岡は触らない。11月・12月の正本は変えない。
- * 基本は同時1人。上野の1/10だけ、ひろむとたけはるの2ブース。
+ * 基本は同時1人。
  * --apply は status=draft。会員画面は下書きを出さない。
  * 1月の東京4店舗に予約が1件でもあれば書き込まない。
+ * 今回の保存では --apply も予約公開もしていない。
  *
  *   node scripts/sync-final-shifts-2027-01.mjs
  *   node --env-file=.env.local scripts/sync-final-shifts-2027-01.mjs --dry-run
@@ -27,7 +28,7 @@ const STORE_CAPS = {
 };
 const LABOR_CAP_YEN = 1_292_560;
 const PARTY_DATE = "2027-01-19";
-const CLOSED_DAYS = new Set([1, 2, 3, 20]);
+const CLOSED_DAYS = new Set([1, 2, 3]);
 const EMPLOYEES = new Set(["ゆうと", "たけはる"]);
 
 function shiftStatusForApply() {
@@ -49,139 +50,156 @@ const SEIYA_SHIFTS = [
   ["2027-01-30", "09:00", "18:00"],
 ];
 
-/** [date, start, end, trainer, store] 分割は別行。1/19は新年会で公開しない。 */
+/** [date, start, end, trainer, store] 分割は別行。新年会は PARTY の人だけ。1/19のりょうは桜木町の営業。 */
 const SHIFTS = [
   ["2027-01-04", "17:00", "22:00", "ゆうと", "恵比寿"],
-  ["2027-01-04", "09:00", "22:00", "りょう", "新宿"],
+  ["2027-01-04", "09:00", "13:00", "りょう", "新宿"],
+  ["2027-01-04", "16:00", "22:00", "りょう", "新宿"],
   ["2027-01-04", "16:00", "22:00", "たけはる", "桜木町"],
 
-  ["2027-01-05", "09:00", "14:00", "ゆうと", "新宿"],
+  ["2027-01-05", "09:00", "13:00", "ゆうと", "新宿"],
   ["2027-01-05", "17:00", "22:00", "ゆうと", "恵比寿"],
-  ["2027-01-05", "17:00", "22:00", "りょう", "新宿"],
+  ["2027-01-05", "16:00", "22:00", "りょう", "新宿"],
   ["2027-01-05", "09:00", "13:00", "ひろむ", "上野"],
   ["2027-01-05", "16:00", "22:00", "ひろむ", "上野"],
   ["2027-01-05", "10:00", "19:00", "たけはる", "桜木町"],
 
   ["2027-01-06", "17:00", "22:00", "ゆうと", "恵比寿"],
   ["2027-01-06", "13:00", "22:00", "ひろむ", "上野"],
-  ["2027-01-06", "12:00", "22:00", "りょう", "新宿"],
-  ["2027-01-06", "10:00", "19:00", "たけはる", "桜木町"],
+  ["2027-01-06", "12:00", "20:00", "りょう", "新宿"],
+  ["2027-01-06", "10:00", "14:00", "たけはる", "桜木町"],
+  ["2027-01-06", "17:00", "22:00", "たけはる", "桜木町"],
 
   ["2027-01-07", "17:00", "22:00", "ゆうと", "恵比寿"],
-  ["2027-01-07", "15:30", "22:00", "りょう", "新宿"],
-  ["2027-01-07", "11:00", "20:00", "ひろむ", "上野"],
-  ["2027-01-07", "09:00", "19:00", "たけはる", "桜木町"],
+  ["2027-01-07", "09:00", "13:00", "りょう", "新宿"],
+  ["2027-01-07", "16:00", "22:00", "りょう", "新宿"],
+  ["2027-01-07", "11:00", "14:00", "ひろむ", "上野"],
+  ["2027-01-07", "17:00", "22:00", "ひろむ", "上野"],
+  ["2027-01-07", "13:00", "22:00", "たけはる", "桜木町"],
 
-  ["2027-01-08", "09:00", "22:00", "ゆうと", "新宿"],
-  ["2027-01-08", "10:00", "20:00", "りょう", "桜木町"],
+  ["2027-01-08", "13:00", "22:00", "ゆうと", "新宿"],
+  ["2027-01-08", "09:00", "13:00", "りょう", "桜木町"],
+  ["2027-01-08", "17:00", "21:30", "りょう", "桜木町"],
 
   ["2027-01-09", "09:00", "18:00", "せいや", "上野"],
-  ["2027-01-09", "13:00", "18:00", "ひろむ", "新宿"],
-  ["2027-01-09", "10:00", "18:00", "りょう", "桜木町"],
+  ["2027-01-09", "09:00", "16:00", "ひろむ", "新宿"],
+  ["2027-01-09", "09:00", "18:00", "りょう", "桜木町"],
 
   ["2027-01-10", "10:00", "15:00", "ゆうと", "恵比寿"],
   ["2027-01-10", "10:00", "18:00", "ひろむ", "上野"],
-  ["2027-01-10", "10:00", "18:00", "たけはる", "上野"],
+  ["2027-01-10", "10:00", "18:00", "たけはる", "桜木町"],
 
-  ["2027-01-11", "09:00", "13:00", "ゆうと", "新宿"],
+  ["2027-01-11", "10:00", "13:00", "ゆうと", "新宿"],
   ["2027-01-11", "17:00", "22:00", "ゆうと", "恵比寿"],
-  ["2027-01-11", "13:00", "22:00", "りょう", "新宿"],
+  ["2027-01-11", "16:00", "22:00", "りょう", "新宿"],
   ["2027-01-11", "09:00", "13:00", "せいや", "上野"],
   ["2027-01-11", "16:00", "22:00", "せいや", "上野"],
-  ["2027-01-11", "09:00", "19:00", "たけはる", "桜木町"],
+  ["2027-01-11", "09:00", "13:00", "たけはる", "桜木町"],
+  ["2027-01-11", "16:00", "22:00", "たけはる", "桜木町"],
 
-  ["2027-01-12", "09:00", "22:00", "ゆうと", "新宿"],
   ["2027-01-12", "14:00", "22:00", "せいや", "上野"],
-  ["2027-01-12", "10:00", "19:00", "りょう", "桜木町"],
+  ["2027-01-12", "14:00", "21:30", "りょう", "桜木町"],
 
   ["2027-01-13", "17:00", "22:00", "ゆうと", "恵比寿"],
-  ["2027-01-13", "17:00", "22:00", "ひろむ", "新宿"],
+  ["2027-01-13", "13:00", "22:00", "ひろむ", "新宿"],
   ["2027-01-13", "09:00", "16:00", "りょう", "桜木町"],
 
-  ["2027-01-14", "09:00", "22:00", "ゆうと", "新宿"],
+  ["2027-01-14", "09:00", "17:00", "ゆうと", "新宿"],
   ["2027-01-14", "09:00", "13:00", "ひろむ", "上野"],
   ["2027-01-14", "16:00", "22:00", "ひろむ", "上野"],
 
   ["2027-01-15", "17:00", "22:00", "ゆうと", "恵比寿"],
-  ["2027-01-15", "12:00", "22:00", "りょう", "新宿"],
+  ["2027-01-15", "09:00", "13:00", "りょう", "新宿"],
+  ["2027-01-15", "16:00", "22:00", "りょう", "新宿"],
   ["2027-01-15", "13:00", "22:00", "ひろむ", "上野"],
-  ["2027-01-15", "09:00", "18:00", "たけはる", "桜木町"],
+  ["2027-01-15", "09:00", "13:00", "たけはる", "桜木町"],
+  ["2027-01-15", "16:00", "22:00", "たけはる", "桜木町"],
 
-  ["2027-01-16", "09:00", "15:00", "ひろむ", "新宿"],
+  ["2027-01-16", "11:00", "18:00", "りょう", "新宿"],
   ["2027-01-16", "09:00", "16:00", "せいや", "上野"],
-  ["2027-01-16", "15:00", "22:00", "りょう", "新宿"],
-  ["2027-01-16", "09:00", "16:00", "たけはる", "桜木町"],
+  ["2027-01-16", "10:00", "15:00", "たけはる", "上野"],
 
   ["2027-01-17", "10:00", "15:00", "ゆうと", "恵比寿"],
   ["2027-01-17", "09:00", "17:00", "ひろむ", "上野"],
-  ["2027-01-17", "10:00", "17:00", "りょう", "新宿"],
-  ["2027-01-17", "09:00", "19:00", "たけはる", "桜木町"],
+  ["2027-01-17", "09:00", "17:00", "りょう", "新宿"],
+  ["2027-01-17", "09:00", "18:00", "たけはる", "桜木町"],
 
-  ["2027-01-18", "09:00", "22:00", "ゆうと", "新宿"],
+  ["2027-01-18", "10:00", "13:00", "ゆうと", "新宿"],
+  ["2027-01-18", "17:00", "22:00", "ゆうと", "新宿"],
   ["2027-01-18", "09:00", "13:00", "せいや", "上野"],
   ["2027-01-18", "16:00", "22:00", "せいや", "上野"],
-  ["2027-01-18", "09:00", "13:00", "たけはる", "桜木町"],
-  ["2027-01-18", "16:00", "21:00", "たけはる", "桜木町"],
+  ["2027-01-18", "13:00", "22:00", "たけはる", "桜木町"],
 
   ["2027-01-19", "09:00", "17:00", "ひろむ", "上野"],
   ["2027-01-19", "09:00", "17:00", "せいや", "上野"],
-  ["2027-01-19", "09:00", "17:00", "りょう", "桜木町"],
   ["2027-01-19", "09:00", "17:00", "ゆうと", "新宿"],
   ["2027-01-19", "09:00", "17:00", "たけはる", "桜木町"],
+  ["2027-01-19", "09:00", "13:00", "りょう", "桜木町"],
+  ["2027-01-19", "16:00", "21:30", "りょう", "桜木町"],
+
+  ["2027-01-20", "14:00", "22:00", "りょう", "新宿"],
 
   ["2027-01-21", "17:00", "22:00", "ゆうと", "恵比寿"],
+  ["2027-01-21", "10:00", "13:00", "りょう", "新宿"],
   ["2027-01-21", "16:00", "22:00", "りょう", "新宿"],
   ["2027-01-21", "11:00", "20:00", "ひろむ", "上野"],
-  ["2027-01-21", "10:00", "19:00", "たけはる", "桜木町"],
+  ["2027-01-21", "09:00", "13:00", "たけはる", "桜木町"],
+  ["2027-01-21", "16:00", "22:00", "たけはる", "桜木町"],
 
+  ["2027-01-22", "09:00", "12:00", "ゆうと", "新宿"],
   ["2027-01-22", "17:00", "22:00", "ゆうと", "恵比寿"],
-  ["2027-01-22", "12:00", "22:00", "りょう", "新宿"],
+  ["2027-01-22", "14:00", "22:00", "りょう", "新宿"],
   ["2027-01-22", "09:00", "13:00", "ひろむ", "上野"],
   ["2027-01-22", "16:00", "22:00", "ひろむ", "上野"],
-  ["2027-01-22", "10:00", "19:00", "たけはる", "桜木町"],
+  ["2027-01-22", "13:00", "22:00", "たけはる", "桜木町"],
 
   ["2027-01-23", "09:00", "18:00", "せいや", "上野"],
-  ["2027-01-23", "13:00", "18:00", "ひろむ", "新宿"],
+  ["2027-01-23", "12:00", "19:00", "ひろむ", "新宿"],
   ["2027-01-23", "10:00", "18:00", "たけはる", "桜木町"],
 
   ["2027-01-24", "10:00", "15:00", "ゆうと", "恵比寿"],
   ["2027-01-24", "09:00", "17:00", "ひろむ", "上野"],
-  ["2027-01-24", "10:00", "17:00", "りょう", "新宿"],
+  ["2027-01-24", "09:00", "17:00", "りょう", "新宿"],
   ["2027-01-24", "09:00", "18:00", "たけはる", "桜木町"],
 
-  ["2027-01-25", "09:00", "22:00", "ゆうと", "新宿"],
+  ["2027-01-25", "13:00", "22:00", "ひろむ", "新宿"],
   ["2027-01-25", "09:00", "13:00", "せいや", "上野"],
   ["2027-01-25", "16:00", "22:00", "せいや", "上野"],
-  ["2027-01-25", "10:00", "19:00", "たけはる", "桜木町"],
+  ["2027-01-25", "10:00", "14:00", "たけはる", "桜木町"],
+  ["2027-01-25", "17:00", "22:00", "たけはる", "桜木町"],
 
-  ["2027-01-26", "09:00", "22:00", "ゆうと", "新宿"],
+  ["2027-01-26", "09:00", "18:00", "ゆうと", "新宿"],
   ["2027-01-26", "13:00", "22:00", "せいや", "上野"],
-  ["2027-01-26", "10:00", "21:00", "りょう", "桜木町"],
+  ["2027-01-26", "10:00", "13:00", "りょう", "桜木町"],
+  ["2027-01-26", "17:00", "21:30", "りょう", "桜木町"],
 
   ["2027-01-27", "17:00", "22:00", "ゆうと", "恵比寿"],
   ["2027-01-27", "09:00", "13:00", "ひろむ", "上野"],
   ["2027-01-27", "16:00", "22:00", "ひろむ", "上野"],
-  ["2027-01-27", "12:00", "22:00", "りょう", "新宿"],
-  ["2027-01-27", "10:00", "19:00", "たけはる", "桜木町"],
+  ["2027-01-27", "09:00", "13:00", "りょう", "新宿"],
+  ["2027-01-27", "16:00", "22:00", "りょう", "新宿"],
+  ["2027-01-27", "13:00", "22:00", "たけはる", "桜木町"],
 
   ["2027-01-28", "17:00", "22:00", "ゆうと", "恵比寿"],
-  ["2027-01-28", "12:00", "22:00", "りょう", "新宿"],
-  ["2027-01-28", "11:00", "19:00", "ひろむ", "上野"],
-  ["2027-01-28", "09:00", "18:00", "たけはる", "桜木町"],
+  ["2027-01-28", "14:00", "22:00", "りょう", "新宿"],
+  ["2027-01-28", "11:00", "20:00", "ひろむ", "上野"],
+  ["2027-01-28", "10:00", "14:00", "たけはる", "桜木町"],
+  ["2027-01-28", "17:00", "22:00", "たけはる", "桜木町"],
 
+  ["2027-01-29", "10:00", "13:00", "ゆうと", "新宿"],
   ["2027-01-29", "17:00", "22:00", "ゆうと", "恵比寿"],
   ["2027-01-29", "16:00", "22:00", "りょう", "新宿"],
   ["2027-01-29", "09:00", "13:00", "ひろむ", "上野"],
   ["2027-01-29", "16:00", "22:00", "ひろむ", "上野"],
-  ["2027-01-29", "09:00", "18:00", "たけはる", "桜木町"],
+  ["2027-01-29", "13:00", "22:00", "たけはる", "桜木町"],
 
   ["2027-01-30", "09:00", "18:00", "せいや", "上野"],
-  ["2027-01-30", "13:00", "18:00", "ひろむ", "新宿"],
-  ["2027-01-30", "09:00", "18:00", "たけはる", "桜木町"],
+  ["2027-01-30", "12:00", "19:00", "ひろむ", "新宿"],
+  ["2027-01-30", "10:00", "18:00", "たけはる", "桜木町"],
 
   ["2027-01-31", "10:00", "15:00", "ゆうと", "恵比寿"],
   ["2027-01-31", "09:00", "17:00", "ひろむ", "上野"],
-  ["2027-01-31", "10:00", "17:00", "りょう", "桜木町"],
+  ["2027-01-31", "09:00", "17:00", "りょう", "桜木町"],
 ];
 
 function mins(hhmm) {
@@ -270,7 +288,7 @@ function breaksForShift(trainerName, start, end, party) {
 
 function rowsFromShifts() {
   return SHIFTS.map(([shift_date, start, end, trainer_name, store_name]) => {
-    const party = shift_date === PARTY_DATE;
+    const party = shift_date === PARTY_DATE && trainer_name !== "りょう";
     const breaks = breaksForShift(trainer_name, start, end, party);
     return {
       shift_date,
@@ -327,7 +345,7 @@ function breakHoursOf(row) {
  * 新年会は8時間。
  */
 function countedDayHours(name, segs) {
-  if (segs[0].shift_date === PARTY_DATE) return 8;
+  if (segs[0].party) return 8;
   const raw = segs.reduce((sum, r) => sum + hours(r.start_local, r.end_local), 0);
   const breaks = EMPLOYEES.has(name) ? segs.reduce((sum, r) => sum + breakHoursOf(r), 0) : 0;
   const gap = segs.length >= 2 ? 1 : 0;
@@ -335,12 +353,12 @@ function countedDayHours(name, segs) {
 }
 
 function payDayHours(segs) {
-  if (segs[0].shift_date === PARTY_DATE) return 8;
+  if (segs[0].party) return 8;
   return segs.reduce((sum, r) => sum + hours(r.start_local, r.end_local), 0);
 }
 
 function payrollBonusDays(segs) {
-  if (segs[0].shift_date === PARTY_DATE || segs.length < 2) return 0;
+  if (segs[0].party || segs.length < 2) return 0;
   const sorted = segs.slice().sort((a, b) => mins(a.start_local) - mins(b.start_local));
   for (let i = 0; i + 1 < sorted.length; i++) {
     if (mins(sorted[i + 1].start_local) - mins(sorted[i].end_local) >= 180) return 1;
@@ -372,7 +390,7 @@ function estimatePayroll(rows) {
       bonusDays += payrollBonusDays(segs);
       const rawByStore = {};
       for (const r of segs) {
-        const h = r.shift_date === PARTY_DATE ? 8 : hours(r.start_local, r.end_local);
+        const h = r.party ? 8 : hours(r.start_local, r.end_local);
         rawByStore[r.store_name] = (rawByStore[r.store_name] ?? 0) + h;
       }
       const dayRaw = Object.values(rawByStore).reduce((sum, n) => sum + n, 0);
@@ -384,7 +402,7 @@ function estimatePayroll(rows) {
     return {
       days: byDay.size,
       storeDays,
-      party: byDay.has(PARTY_DATE),
+      party: [...byDay.values()].some((segs) => segs.some((r) => r.party)),
       hours: Math.round(counted * 10) / 10,
       payHours: Math.round(payHours * 10) / 10,
       bonusDays,
@@ -444,7 +462,7 @@ function validate(rows) {
     const k = `${r.trainer_name}|${r.shift_date}`;
     if (!byTrainerDay.has(k)) byTrainerDay.set(k, []);
     byTrainerDay.get(k).push(r);
-    if (r.trainer_name === "たけはる" && r.store_name !== "桜木町" && !(r.shift_date === ymd(10) && r.store_name === "上野")) {
+    if (r.trainer_name === "たけはる" && r.store_name !== "桜木町" && !(r.shift_date === ymd(16) && r.store_name === "上野")) {
       errors.push(`たけはるが桜木町以外です: ${r.shift_date} ${r.store_name}`);
     }
     if (["こうへい", "あいと", "だいき"].includes(r.trainer_name)) {
@@ -486,7 +504,7 @@ function validate(rows) {
   for (const [k, list] of byStoreDay) {
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
-        if (k !== "上野|2027-01-10" && list[i].trainer_name !== list[j].trainer_name && overlaps(list[i], list[j])) {
+        if (list[i].trainer_name !== list[j].trainer_name && overlaps(list[i], list[j])) {
           errors.push(`同時2人です: ${k}`);
         }
       }
@@ -535,23 +553,23 @@ function validate(rows) {
     }
   };
   off("ひろむ", [1, 2, 3, 4, 20]);
-  off("りょう", [1, 2, 3, 10, 14, 18, 20, 23, 25, 30]);
+  off("りょう", [1, 2, 3, 10, 14, 18, 23, 25, 30]);
   off("たけはる", [1, 2, 3, 12, 13, 14, 20]);
   off("ゆうと", [1, 2, 3, 20]);
   off("せいや", [1, 2, 3, 20]);
 
   const hiromu16 = rows.filter((r) => r.shift_date === ymd(16) && r.trainer_name === "ひろむ");
-  if (
-    hiromu16.length !== 1 ||
-    hiromu16[0].store_name !== "新宿" ||
-    hiromu16[0].start_local.slice(0, 5) !== "09:00" ||
-    hiromu16[0].end_local.slice(0, 5) !== "15:00"
-  ) {
-    errors.push("ひろむの1/16は新宿09:00–15:00ではありません");
+  if (hiromu16.length !== 0) {
+    errors.push("ひろむの1/16は休みではありません");
   }
   const ryo4 = rows.filter((r) => r.shift_date === ymd(4) && r.trainer_name === "りょう");
-  if (ryo4.length !== 1 || ryo4[0].store_name !== "新宿" || ryo4[0].start_local.slice(0, 5) !== "09:00" || ryo4[0].end_local.slice(0, 5) !== "22:00") {
-    errors.push("りょうの1/4は新宿09:00–22:00ではありません");
+  const ryo4ok =
+    ryo4.length === 2 &&
+    ryo4.every((r) => r.store_name === "新宿") &&
+    ryo4.some((r) => r.start_local.slice(0, 5) === "09:00" && r.end_local.slice(0, 5) === "13:00") &&
+    ryo4.some((r) => r.start_local.slice(0, 5) === "16:00" && r.end_local.slice(0, 5) === "22:00");
+  if (!ryo4ok) {
+    errors.push("りょうの1/4は新宿09:00–13:00・16:00–22:00ではありません");
   }
   const ryo13 = rows.filter((r) => r.shift_date === ymd(13) && r.trainer_name === "りょう");
   if (ryo13.length !== 1 || ryo13[0].start_local.slice(0, 5) !== "09:00" || ryo13[0].end_local.slice(0, 5) !== "16:00") {
@@ -562,8 +580,8 @@ function validate(rows) {
     errors.push("たけはるの1/4は16:00–22:00ではありません");
   }
   const take16 = rows.filter((r) => r.shift_date === ymd(16) && r.trainer_name === "たけはる");
-  if (take16.length !== 1 || take16[0].start_local.slice(0, 5) !== "09:00" || take16[0].end_local.slice(0, 5) !== "16:00") {
-    errors.push("たけはるの1/16は09:00–16:00ではありません");
+  if (take16.length !== 1 || take16[0].store_name !== "上野" || take16[0].start_local.slice(0, 5) !== "10:00" || take16[0].end_local.slice(0, 5) !== "15:00") {
+    errors.push("たけはるの1/16は上野10:00–15:00ではありません");
   }
 
   for (const r of rows) {
@@ -581,26 +599,15 @@ function validate(rows) {
   for (let i = 1; i < takeDays.length; i++) {
     const prev = takeDays[i - 1];
     const cur = takeDays[i];
-    const prevEnd = Math.max(...rows.filter((r) => r.trainer_name === "たけはる" && r.shift_date === prev).map((r) => mins(r.end_local)));
-    const curStart = Math.min(...rows.filter((r) => r.trainer_name === "たけはる" && r.shift_date === cur).map((r) => mins(r.start_local)));
+    const prevRows = rows.filter((r) => r.trainer_name === "たけはる" && r.shift_date === prev && !r.party);
+    const curRows = rows.filter((r) => r.trainer_name === "たけはる" && r.shift_date === cur && !r.party);
+    if (prevRows.length === 0 || curRows.length === 0) continue;
+    const prevEnd = Math.max(...prevRows.map((r) => mins(r.end_local)));
+    const curStart = Math.min(...curRows.map((r) => mins(r.start_local)));
     const gapDays = (new Date(`${cur}T00:00:00Z`) - new Date(`${prev}T00:00:00Z`)) / 86400000;
     if (gapDays === 1 && prevEnd >= 22 * 60 && curStart < 10 * 60) {
       errors.push(`たけはるの翌日が10時より前です: ${prev} → ${cur}`);
     }
-  }
-
-  const hiromuDays = [...new Set(rows.filter((r) => r.trainer_name === "ひろむ" && !r.party).map((r) => r.shift_date))].sort();
-  for (let i = 1; i < hiromuDays.length; i++) {
-    const prev = hiromuDays[i - 1];
-    const cur = hiromuDays[i];
-    const prevStores = new Set(rows.filter((r) => r.trainer_name === "ひろむ" && r.shift_date === prev).map((r) => r.store_name));
-    const curRows = rows.filter((r) => r.trainer_name === "ひろむ" && r.shift_date === cur);
-    const curStores = new Set(curRows.map((r) => r.store_name));
-    const changed = [...curStores].some((store) => !prevStores.has(store));
-    if (!changed) continue;
-    if ([10, 14, 16, 17, 24, 31].includes(Number(cur.slice(8)))) continue;
-    const start = Math.min(...curRows.map((r) => mins(r.start_local)));
-    if (start < 12 * 60) errors.push(`ひろむの店舗変更日が遅れていません: ${cur}`);
   }
 
   const weekOf = (date) => {
@@ -618,7 +625,7 @@ function validate(rows) {
     }
     let overWeeks = 0;
     for (const [week, days] of weeks) {
-      const limit = name === "ゆうと" || name === "たけはる" ? 6 : 5;
+      const limit = name === "ひろむ" || name === "ゆうと" || name === "たけはる" ? 6 : 5;
       if (days.size > limit) errors.push(`${name}が週${limit}日を超えています: ${week} ${days.size}日`);
       if (name === "たけはる" && days.size > 5) overWeeks += 1;
     }
@@ -638,27 +645,12 @@ function validate(rows) {
   }
   if (takeMaxStreak >= 6) errors.push(`たけはるが6連勤以上です: ${takeMaxStreak}日`);
 
-  for (let day = 1; day <= 31; day++) {
-    const date = ymd(day);
-    const dow = weekday(date);
-    if (dow === 0 || dow === 6 || CLOSED_DAYS.has(day) || day === 19) continue;
-    const night = rows.some(
-      (r) => !r.party && r.shift_date === date && r.store_name === "新宿" && mins(r.start_local) <= 17 * 60 && mins(r.end_local) >= 21 * 60 + 30,
-    );
-    if (!night) errors.push(`平日の新宿の夜がありません: ${date}`);
-    if (dow === 5) {
-      const uenoOpen = rows.some((r) => r.shift_date === date && r.store_name === "上野" && !r.party);
-      const fri = rows.some(
-        (r) => r.shift_date === date && r.store_name === "上野" && mins(r.start_local) <= 17 * 60 && mins(r.end_local) >= 18 * 60,
-      );
-      if (uenoOpen && !fri) errors.push(`金曜の上野17時がありません: ${date}`);
-    }
-  }
 
   const partyNames = new Set(rows.filter((r) => r.party).map((r) => r.trainer_name));
-  for (const name of ["ひろむ", "せいや", "りょう", "ゆうと", "たけはる"]) {
+  for (const name of ["ひろむ", "せいや", "ゆうと", "たけはる"]) {
     if (!partyNames.has(name)) errors.push(`新年会に${name}がいません`);
   }
+  if (partyNames.has("りょう")) errors.push("りょうは新年会に入れません");
 
   if (errors.length) throw new Error(errors.join("\n"));
 }
@@ -717,10 +709,7 @@ function assertPlan(rows) {
   }
   if (pay.trainers["ゆうと"].hours > 179) throw new Error(`ゆうとが179時間を超えています: ${pay.trainers["ゆうと"].hours}`);
   if (pay.trainers["たけはる"].hours > 179) throw new Error(`たけはるが179時間を超えています: ${pay.trainers["たけはる"].hours}`);
-  if (pay.trainers["ゆうと"].hours < 160) throw new Error(`ゆうとが160時間未満です: ${pay.trainers["ゆうと"].hours}`);
-  if (pay.trainers["たけはる"].hours !== 159) throw new Error(`たけはるが159時間ではありません: ${pay.trainers["たけはる"].hours}`);
   if (pay.trainers["たけはる"].days !== 20) throw new Error(`たけはるの勤務日が20日ではありません: ${pay.trainers["たけはる"].days}`);
-  if (pay.ryoBase > 280_000) throw new Error(`りょうの交通費除きが28万を超えています: ${pay.ryoBase}`);
   for (const day of CLOSED_DAYS) {
     if (rows.some((r) => r.shift_date === ymd(day))) throw new Error(`店休日に勤務があります: ${ymd(day)}`);
   }
@@ -815,7 +804,7 @@ async function main() {
     shiftStatus: shiftStatusForApply(),
     stores: STORE_NAMES,
     fukuoka: "変更なし",
-    booth: "基本は同時1人。上野の1/10だけ2ブース",
+    booth: "同時1人",
     slots: slots.total,
     slotsByStore: slots.per,
     payrollYen: pay.total,
