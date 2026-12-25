@@ -36,12 +36,3 @@ jobs:
           set -euo pipefail
           export SUPABASE_SERVICE_ROLE_KEY="$(printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | tr -d '\r\n')"
           node scripts/send-january-early-line.mjs
-
-      - name: Send LINE to the final early-access list
-        env:
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          MEMBER_PLANS_API_URL: https://abody-gymos.vercel.app
-        run: |
-          set -euo pipefail
-          export SUPABASE_SERVICE_ROLE_KEY="$(printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | tr -d '\r\n')"
-          node scripts/send-january-early-line.mjs --confirm
