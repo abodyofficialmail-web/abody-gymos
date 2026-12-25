@@ -19,17 +19,22 @@ describe("january booking release", () => {
     assert.equal(januaryBookingPhase(new Date(Number.NaN)), "hidden");
   });
 
-  it("keeps the early list to the named members, including the five Fukuoka members", () => {
-    assert.equal(JANUARY_EARLY_ACCESS_CODES.length, 72);
-    assert.equal(new Set(JANUARY_EARLY_ACCESS_CODES).size, 72);
-    assert.equal(isJanuaryEarlyAccessCode("EBI027"), true);
+  it("keeps the early list to the remaining named members", () => {
+    assert.equal(JANUARY_EARLY_ACCESS_CODES.length, 61);
+    assert.equal(new Set(JANUARY_EARLY_ACCESS_CODES).size, 61);
     assert.equal(isJanuaryEarlyAccessCode("UEN066"), true);
-    assert.equal(isJanuaryEarlyAccessCode("FUK001"), true);
-    assert.equal(isJanuaryEarlyAccessCode("FUK006"), true);
-    assert.equal(isJanuaryEarlyAccessCode("FUK007"), true);
-    assert.equal(isJanuaryEarlyAccessCode("FUK009"), true);
-    assert.equal(isJanuaryEarlyAccessCode("FUK010"), true);
-    assert.equal(isJanuaryEarlyAccessCode("FUK008"), false);
+    assert.equal(isJanuaryEarlyAccessCode("UEN001"), true);
+    assert.equal(isJanuaryEarlyAccessCode("EBI027"), false);
+    assert.equal(isJanuaryEarlyAccessCode("EBI031"), false);
+    assert.equal(isJanuaryEarlyAccessCode("SAK053"), false);
+    assert.equal(isJanuaryEarlyAccessCode("UEN014"), false);
+    assert.equal(isJanuaryEarlyAccessCode("UEN027"), false);
+    assert.equal(isJanuaryEarlyAccessCode("UEN050"), false);
+    assert.equal(isJanuaryEarlyAccessCode("FUK001"), false);
+    assert.equal(isJanuaryEarlyAccessCode("FUK006"), false);
+    assert.equal(isJanuaryEarlyAccessCode("FUK007"), false);
+    assert.equal(isJanuaryEarlyAccessCode("FUK009"), false);
+    assert.equal(isJanuaryEarlyAccessCode("FUK010"), false);
     assert.equal(isJanuaryBookingMonth("2027-01-04"), true);
     assert.equal(isJanuaryBookingMonth("2026-12-31"), false);
     assert.equal(isTokyoJanuaryStore("新宿"), true);

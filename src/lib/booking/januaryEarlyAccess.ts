@@ -15,24 +15,13 @@ export const JANUARY_PUBLIC_AT_MS = Date.parse(JANUARY_PUBLIC_AT_ISO);
 export const TOKYO_JANUARY_STORES = ["恵比寿", "上野", "新宿", "桜木町"] as const;
 const TOKYO_STORE_SET = new Set<string>(TOKYO_JANUARY_STORES);
 
-/** 送付名簿の72名。福岡店の会員も含める。 */
+/** 先行予約の対象。指定の除外と福岡店の会員は含めない。 */
 export const JANUARY_EARLY_ACCESS_CODES = [
-  "EBI027",
-  "EBI031",
-  "FUK001",
-  "FUK006",
-  "FUK007",
-  "FUK009",
-  "FUK010",
-  "SAK053",
   "SAK067",
   "SHI003",
   "SHI020",
   "SHI023",
   "SHI032",
-  "UEN014",
-  "UEN027",
-  "UEN050",
   "UEN054",
   "ZAI001",
   "UEN034",
