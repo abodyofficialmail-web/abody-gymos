@@ -22,6 +22,7 @@ import { evaluateLoadedMemberBooking, loadMemberBookingRuleContext } from "@/lib
 import { isOctoberEarlyAccessDate, memberHasOctoberEarlyAccess } from "@/lib/booking/octoberEarlyAccess";
 import { novemberBookingOpenForMember, shouldIncludeNovemberDrafts } from "@/lib/booking/novemberEarlyAccess";
 import { decemberBookingOpenForMember, shouldIncludeDecemberDrafts } from "@/lib/booking/decemberEarlyAccess";
+import { januaryBookingOpenForMember, shouldIncludeJanuaryDrafts } from "@/lib/booking/januaryEarlyAccess";
 import {
   isSakuragichoSameDayFreeze,
   SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE,
@@ -83,8 +84,9 @@ async function fetchShiftsForCapacityCheck(params: {
   includeOctoberDraft?: boolean;
   includeNovemberDraft?: boolean;
   includeDecemberDraft?: boolean;
+  includeJanuaryDraft?: boolean;
 }): Promise<Array<{ trainer_id: string; start_min: number; end_min: number; is_break?: boolean | null }>> {
-  const { supabase, store_id, dateYmd, includeOctoberDraft, includeNovemberDraft, includeDecemberDraft } = params;
+  const { supabase, store_id, dateYmd, includeOctoberDraft, includeNovemberDraft, includeDecemberDraft, includeJanuaryDraft } = params;
   const dayStartTs = `${dateYmd}T00:00:00`;
   const dayEndTs = `${dateYmd}T23:59:59`;
 
@@ -146,7 +148,7 @@ async function fetchShiftsForCapacityCheck(params: {
     }
   }
 
-  if (includeOctoberDraft || includeNovemberDraft || includeDecemberDraft) {
+  if (includeOctoberDraft || includeNovemberDraft || includeDecemberDraft || includeJanuaryDraft) {
     const draftQ = await (supabase as any)
       .from("trainer_shifts")
       .select("trainer_id, start_local, end_local, is_break, status")
@@ -266,6 +268,14 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
         memberId: cur.member_id,
       });
       if (!decemberOpen) return json({ error: "12月のご予約は、11月の利用が8回以下の方から先に開いています" }, 400);
+      const januaryOpen = await januaryBookingOpenForMember({
+        supabase,
+        storeId: cur.store_id,
+        storeName: storeRow?.name,
+        ymd: dateYmd,
+        memberId: cur.member_id,
+      });
+      if (!januaryOpen) return json({ error: "1月のご予約は、対象の会員様から先に開いています" }, 400);
       const currentYmd = dayjs(cur.start_at).tz(TZ).format("YYYY-MM-DD");
       if (
         isSakuragichoSameDayFreeze({ storeName: storeRow?.name, dateYmd: currentYmd }) ||
@@ -287,6 +297,12 @@ export async function PATCH(request: Request, ctx: { params: { reservationId: st
           memberId: cur.member_id,
         }),
         includeDecemberDraft: await shouldIncludeDecemberDrafts({
+          supabase,
+          storeName: storeRow?.name,
+          ymdOrMonth: dateYmd,
+          memberId: cur.member_id,
+        }),
+        includeJanuaryDraft: await shouldIncludeJanuaryDrafts({
           supabase,
           storeName: storeRow?.name,
           ymdOrMonth: dateYmd,
