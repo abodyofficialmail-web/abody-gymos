@@ -886,7 +886,7 @@ export async function applyJanuaryTokyoShifts(supabase) {
     (q) => q.in("store_id", storeIds).gte("shift_date", MONTH_START).lte("shift_date", MONTH_END),
     "trainer_shifts.2027-01.tokyo",
   );
-  const payload = rows.map((r) => ({
+  const payload = rows.filter((r) => !r.party).map((r) => ({
     trainer_id: trainerIdByName.get(r.trainer_name),
     store_id: storeIdByName.get(r.store_name),
     shift_date: r.shift_date,

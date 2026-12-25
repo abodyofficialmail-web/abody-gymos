@@ -1,71 +1,97 @@
 "use client";
 
-const REGION_FILL_IDLE = "#1B3038";
-
-function mix(count: number, max: number) {
-  if (count <= 0 || max <= 0) return REGION_FILL_IDLE;
-  const t = 0.32 + 0.68 * (count / max);
-  const from = [27, 48, 56];
-  const to = [72, 229, 181];
-  const rgb = from.map((value, index) => Math.round(value + (to[index]! - value) * t));
-  return `rgb(${rgb.join(",")})`;
+export function partFrequencyColor(count: number): string {
+  if (count <= 0) return "#30454E";
+  if (count <= 2) return "#23675D";
+  if (count <= 4) return "#299F86";
+  return "#48E5B5";
 }
+
+type Region = "chest" | "back" | "shoulder" | "arm" | "core" | "glute" | "leg";
+
+const REGION_PART: Record<Region, string> = {
+  chest: "胸",
+  back: "背中",
+  shoulder: "肩",
+  arm: "腕",
+  core: "腹筋",
+  glute: "お尻",
+  leg: "脚",
+};
 
 function Figure({
   side,
-  fill,
+  counts,
+  selected,
+  onSelect,
 }: {
   side: "front" | "back";
-  fill: { chest: string; back: string; shoulder: string; arm: string; core: string; glute: string; leg: string };
+  counts: Record<string, number>;
+  selected: string | null;
+  onSelect: (part: string) => void;
 }) {
-  const torso = side === "front" ? fill.chest : fill.back;
+  const fill = (region: Region) => partFrequencyColor(counts[REGION_PART[region]] ?? 0);
+  const stroke = (region: Region) => (selected === REGION_PART[region] ? "#FFFFFF" : "#0E1922");
+  const pick = (region: Region) => ({
+    fill: fill(region),
+    stroke: stroke(region),
+    strokeWidth: selected === REGION_PART[region] ? 2.2 : 1.1,
+    className: "cursor-pointer",
+    onClick: () => onSelect(REGION_PART[region]),
+  });
+
   return (
-    <svg viewBox="0 0 180 400" className="h-64 w-full" role="img" aria-label={side === "front" ? "正面" : "背面"}>
-      <ellipse cx="90" cy="36" rx="20" ry="24" fill="#2C4552" />
-      <path d="M78 56 H102 V74 H78 Z" fill="#2C4552" />
-      <path d="M46 96 Q90 78 134 96 L128 132 Q90 118 52 132 Z" fill={fill.shoulder} stroke="#0E1922" strokeWidth="2" />
-      <path d="M58 112 Q90 104 122 112 L116 186 Q90 198 64 186 Z" fill={torso} stroke="#0E1922" strokeWidth="2" />
+    <svg viewBox="0 0 220 470" className="h-80 w-full" role="img" aria-label={side === "front" ? "正面の部位" : "背面の部位"}>
+      <ellipse cx="110" cy="36" rx="20" ry="24" fill="#2C4552" />
+      <path d="M98 58 H122 V78 H98 Z" fill="#2C4552" />
+      <path d="M62 96 Q110 74 158 96 L168 124 Q110 108 52 124 Z" {...pick("shoulder")} />
       {side === "front" ? (
-        <path d="M72 186 H108 L102 248 H78 Z" fill={fill.core} stroke="#0E1922" strokeWidth="2" />
-      ) : (
-        <path d="M68 188 H112 L104 236 H76 Z" fill={fill.back} stroke="#0E1922" strokeWidth="2" />
-      )}
-      <path d="M50 108 Q24 150 22 214 Q20 246 36 248 Q46 210 54 156 Q62 120 70 108 Z" fill={fill.arm} stroke="#0E1922" strokeWidth="2" />
-      <path d="M130 108 Q156 150 158 214 Q160 246 144 248 Q134 210 126 156 Q118 120 110 108 Z" fill={fill.arm} stroke="#0E1922" strokeWidth="2" />
-      <path d="M74 236 Q62 250 58 300 Q54 348 60 382 Q78 390 86 378 Q90 330 92 250 Z" fill={fill.leg} stroke="#0E1922" strokeWidth="2" />
-      <path d="M106 236 Q118 250 122 300 Q126 348 120 382 Q102 390 94 378 Q90 330 88 250 Z" fill={fill.leg} stroke="#0E1922" strokeWidth="2" />
-      {side === "back" ? (
         <>
-          <ellipse cx="78" cy="248" rx="16" ry="18" fill={fill.glute} stroke="#0E1922" strokeWidth="2" />
-          <ellipse cx="102" cy="248" rx="16" ry="18" fill={fill.glute} stroke="#0E1922" strokeWidth="2" />
+          <path d="M68 118 Q110 106 152 118 L146 176 Q110 190 74 176 Z" {...pick("chest")} />
+          <path d="M88 124 Q110 136 132 124" fill="none" stroke="#0E1922" strokeWidth="1.2" />
+          <path d="M80 182 H140 L134 248 H86 Z" {...pick("core")} />
+          <path d="M96 190 H124" stroke="#0E1922" strokeWidth="1" />
+          <path d="M94 208 H126" stroke="#0E1922" strokeWidth="1" />
+          <path d="M94 226 H126" stroke="#0E1922" strokeWidth="1" />
+          <path d="M110 186 V244" stroke="#0E1922" strokeWidth="1" />
         </>
-      ) : null}
+      ) : (
+        <>
+          <path d="M70 116 Q110 102 150 116 L142 188 Q110 204 78 188 Z" {...pick("back")} />
+          <path d="M110 120 V186" stroke="#0E1922" strokeWidth="1.4" />
+          <path d="M82 128 Q110 146 138 128" fill="none" stroke="#0E1922" strokeWidth="1.1" />
+          <path d="M76 196 Q110 184 144 196 L134 244 Q110 258 86 244 Z" {...pick("glute")} />
+          <path d="M110 200 V246" stroke="#0E1922" strokeWidth="1.1" />
+        </>
+      )}
+      <path d="M54 116 Q28 168 24 228 Q22 262 44 266 Q56 226 62 168 Q68 128 80 116 Z" {...pick("arm")} />
+      <path d="M166 116 Q192 168 196 228 Q198 262 176 266 Q164 226 158 168 Q152 128 140 116 Z" {...pick("arm")} />
+      <path d="M84 248 Q66 276 62 338 Q58 392 70 428 Q92 438 102 418 Q106 356 110 262 Z" {...pick("leg")} />
+      <path d="M136 248 Q154 276 158 338 Q162 392 150 428 Q128 438 118 418 Q114 356 110 262 Z" {...pick("leg")} />
+      <path d="M78 300 Q92 312 100 300" fill="none" stroke="#0E1922" strokeWidth="1" />
+      <path d="M120 300 Q128 312 142 300" fill="none" stroke="#0E1922" strokeWidth="1" />
     </svg>
   );
 }
 
-export function BodyMap({ counts }: { counts: Record<string, number> }) {
-  const coreCount = (counts["腹筋"] ?? 0) + (counts["ピラティス"] ?? 0);
-  const painted = [counts["胸"] ?? 0, counts["背中"] ?? 0, counts["肩"] ?? 0, counts["腕"] ?? 0, coreCount, counts["脚"] ?? 0, counts["お尻"] ?? 0];
-  const max = Math.max(1, ...painted);
-  const fill = {
-    chest: mix(counts["胸"] ?? 0, max),
-    back: mix(counts["背中"] ?? 0, max),
-    shoulder: mix(counts["肩"] ?? 0, max),
-    arm: mix(counts["腕"] ?? 0, max),
-    core: mix(coreCount, max),
-    glute: mix(counts["お尻"] ?? 0, max),
-    leg: mix(counts["脚"] ?? 0, max),
-  };
+export function BodyMap({
+  counts,
+  selected,
+  onSelect,
+}: {
+  counts: Record<string, number>;
+  selected: string | null;
+  onSelect: (part: string) => void;
+}) {
   return (
     <div className="grid grid-cols-2 gap-2">
-      <div>
-        <Figure side="front" fill={fill} />
-        <div className="text-center text-[11px] text-[#91A6B0]">正面</div>
+      <div className="rounded-xl bg-[#0E1922] px-1 pt-2">
+        <Figure side="front" counts={counts} selected={selected} onSelect={onSelect} />
+        <div className="pb-2 text-center text-[11px] tracking-[0.16em] text-[#91A6B0]">FRONT</div>
       </div>
-      <div>
-        <Figure side="back" fill={fill} />
-        <div className="text-center text-[11px] text-[#91A6B0]">背面</div>
+      <div className="rounded-xl bg-[#0E1922] px-1 pt-2">
+        <Figure side="back" counts={counts} selected={selected} onSelect={onSelect} />
+        <div className="pb-2 text-center text-[11px] tracking-[0.16em] text-[#91A6B0]">BACK</div>
       </div>
     </div>
   );

@@ -1,31 +1,30 @@
 "use client";
 
 import { MemberSettingsPanel } from "@/components/member/MemberSettingsPanel";
-import { WeightLogPanel } from "@/components/member/WeightLogPanel";
-import { MemberNutritionTargetReadOnly } from "@/components/karte/MemberNutritionTargetSection";
 import type { WeightProgressPanelData } from "@/components/weight-progress/WeightProgressPanel";
 import type { MemberBodyPhotoSetView } from "@/lib/memberBodyPhotos";
 import {
   formatKg,
   type LabExerciseRecord,
+  type LabPartDetailSummary,
   type LabPartSummary,
 } from "@/lib/memberLabActivity";
 import { normalizeMemberCode } from "@/lib/memberLabPreview";
 import { parseMenu } from "@/lib/monthlyProgressReport/parseMenu";
 import type { MemberNutritionTargetView } from "@/lib/memberNutritionTargets";
 import { isYearReviewKarteContent } from "@/lib/yearReview2027";
-import { BodyMap } from "@/components/member/lab/BodyMap";
+import { BodyAnalysisPanel } from "@/components/member/lab/BodyAnalysisPanel";
 import { MonthReport } from "@/components/member/lab/MonthReport";
 import { ShareStudio, type ShareDraft } from "@/components/member/lab/ShareStudio";
 import { Activity, Bell, Calendar, Check, ChevronLeft, ChevronRight, ClipboardList, Clock, Dumbbell, Home, Image as ImageIcon, Pencil, Share2, Trophy, User } from "lucide-react";
 import { DateTime } from "luxon";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 const TZ = "Asia/Tokyo";
 const DOW = ["日", "月", "火", "水", "木", "金", "土"];
 
 type TabId = "home" | "karte" | "body" | "me";
-type PartPeriod = "thisWeek" | "thisMonth" | "lastMonth";
 
 type Reservation = {
   id: string;
@@ -57,6 +56,7 @@ type LabActivity = {
   personalBestCount: number;
   records: LabExerciseRecord[];
   parts: LabPartSummary;
+  partDetails?: LabPartDetailSummary;
   insight: string | null;
   goals: {
     qualitative: string[];
@@ -73,14 +73,6 @@ type ReportItem = {
   visitCount: number;
   pdfUrl: string | null;
 };
-
-const PART_LABEL: Record<string, string> = {
-  腹筋: "腹部・体幹",
-};
-
-function partLabel(part: string) {
-  return PART_LABEL[part] ?? part;
-}
 
 function goalStorageKey(memberCode: string) {
   return `abody-lab-visit-goal:${normalizeMemberCode(memberCode)}`;
@@ -104,11 +96,6 @@ async function saveVisitGoal(visitGoal: number | null) {
 
 function dowLabel(dt: DateTime) {
   return DOW[dt.weekday % 7] ?? "";
-}
-
-function shortDate(ymd: string) {
-  const dt = DateTime.fromISO(ymd, { zone: TZ });
-  return dt.isValid ? dt.toFormat("M/d") : ymd;
 }
 
 function sessionMinutes(startAt: string, endAt: string) {
@@ -153,11 +140,6 @@ function isSessionNote(content: string) {
   if (isYearReviewKarteContent(content)) return false;
   if (content.includes("【目標ヒアリング") || content.includes("【予約消化】")) return false;
   return content.includes("【本日のトレーニング内容】") || parseMenu(content).length > 0;
-}
-
-function photoUrl(set: MemberBodyPhotoSetView | null | undefined) {
-  if (!set) return null;
-  return set.front_url || set.back_url || set.side_left_url || set.side_right_url;
 }
 
 function ActivityRing({ visits, goal }: { visits: number; goal: number | null }) {
@@ -314,14 +296,17 @@ export function MemberLabPage({
   nutritionLoading: boolean;
   progressReports: ReportItem[] | null;
 }) {
-  const [tab, setTab] = useState<TabId>("home");
+  const [tab, setTab] = useState<TabId>(() => {
+    if (typeof window === "undefined") return "home";
+    const next = new URLSearchParams(window.location.search).get("tab");
+    return next === "karte" || next === "body" || next === "me" ? next : "home";
+  });
   const [activity, setActivity] = useState<LabActivity | null>(null);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [activityLoading, setActivityLoading] = useState(true);
   const [visitGoal, setVisitGoal] = useState<number | null>(null);
   const [goalInput, setGoalInput] = useState("");
   const [goalMessage, setGoalMessage] = useState<string | null>(null);
-  const [partPeriod, setPartPeriod] = useState<PartPeriod>("thisMonth");
   const [selectedExercise, setSelectedExercise] = useState<string | null>(null);
   const [share, setShare] = useState<ShareDraft | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -329,6 +314,11 @@ export function MemberLabPage({
   const [goalPhotoOpen, setGoalPhotoOpen] = useState(false);
   const [reservationOn, setReservationOn] = useState(reservationReminderOn);
   const [weightOn, setWeightOn] = useState(weightReminderOn);
+
+  useEffect(() => {
+    const next = new URLSearchParams(window.location.search).get("tab");
+    if (next === "karte" || next === "body" || next === "me") setTab(next);
+  }, []);
 
   useEffect(() => {
     const id = "abody-lab-fonts";
@@ -409,13 +399,6 @@ export function MemberLabPage({
     if (updated.length > 0) return updated.slice(0, 3);
     return records.filter((record) => record.growthKg > 0).slice(0, 3);
   }, [activity]);
-  const latestPhoto = bodyPhotos && bodyPhotos.length > 0 ? bodyPhotos[0] : null;
-  const oldestPhoto = bodyPhotos && bodyPhotos.length > 1 ? bodyPhotos[bodyPhotos.length - 1] : null;
-  const partRows = (activity?.parts[partPeriod] ?? []).filter((row) =>
-    ["胸", "背中", "肩", "腕", "腹筋", "脚", "お尻"].includes(row.part)
-  );
-  const partCounts = Object.fromEntries((activity?.parts[partPeriod] ?? []).map((row) => [row.part, row.count]));
-
   const saveGoal = () => {
     const n = Number(goalInput);
     if (!Number.isInteger(n) || n < 1 || n > 31) {
@@ -442,7 +425,7 @@ export function MemberLabPage({
 
   const logout = async () => {
     await fetch("/api/member/logout", { method: "POST" });
-    window.location.href = "/login";
+    window.location.href = "/login?lab=1";
   };
 
   const navItem = (id: TabId, label: string, icon: typeof Home) => {
@@ -677,7 +660,7 @@ export function MemberLabPage({
                   新しく予約する
                 </a>
                 <a
-                  href="/member?classic=1"
+                  href="/member/reservations"
                   className="flex min-h-10 items-center justify-center rounded-xl border border-[#30454E] px-3 text-center text-sm font-semibold"
                 >
                   予約確認・変更
@@ -915,118 +898,25 @@ export function MemberLabPage({
         ) : null}
 
         {tab === "body" ? (
-          <div className="space-y-4 px-4 pt-5">
-            <header>
-              <div className="text-[11px] font-semibold tracking-[0.18em] text-[#48E5B5]">BODY</div>
-              <h1 className="mt-1 text-xl font-bold">身体分析</h1>
-            </header>
-            <section className="rounded-2xl bg-[#192A35] p-4">
-              <h2 className="text-sm font-semibold">部位ごとの実施回数</h2>
-              <p className="mt-1 text-[11px] leading-relaxed text-[#91A6B0]">
-                濃さは筋肉の大きさではなく、カルテに残ったトレーニング回数です。
-              </p>
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                {(
-                  [
-                    ["thisWeek", "今週"],
-                    ["thisMonth", "今月"],
-                    ["lastMonth", "前月"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setPartPeriod(id)}
-                    className={`min-h-10 rounded-xl text-sm font-semibold ${partPeriod === id ? "bg-[#48E5B5] text-[#0E1922]" : "bg-[#223742] text-[#91A6B0]"}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {activityLoading ? <p className="mt-3 text-sm text-[#91A6B0]">集計しています</p> : null}
-              {!activityLoading && activityError ? (
-                <p className="mt-3 text-sm text-[#91A6B0]">部位の記録を読み込めませんでした。</p>
-              ) : null}
-              {!activityLoading && activity && partRows.every((row) => row.count === 0) ? (
-                <p className="mt-3 text-sm text-[#91A6B0]">この期間の部位記録はまだありません。</p>
-              ) : null}
-              <div className="mt-3">
-                <BodyMap counts={partCounts} />
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {partRows.map((row) => (
-                  <span key={row.part} className="rounded-full bg-[#223742] px-2 py-1 text-[11px] text-[#91A6B0]">
-                    {partLabel(row.part)} {row.count}回
-                  </span>
-                ))}
-              </div>
-            </section>
-
-            <section className="rounded-2xl bg-[#192A35] p-4">
-              <h2 className="text-sm font-semibold">身体の変化</h2>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <PhotoTile label="BEFORE" date={oldestPhoto?.photo_date ?? null} url={photoUrl(oldestPhoto)} />
-                <PhotoTile label="NOW" date={latestPhoto?.photo_date ?? null} url={photoUrl(latestPhoto)} />
-              </div>
-              {goalPhotos && goalPhotos.length > 0 ? (
-                <div className="mt-2">
-                  <PhotoTile label="GOAL" date={null} url={goalPhotos[0]?.url ?? null} />
-                </div>
-              ) : (
-                <p className="mt-2 text-[11px] text-[#91A6B0]">目標の写真はまだありません。</p>
-              )}
-              <button
-                type="button"
-                disabled={!oldestPhoto || !latestPhoto}
-                onClick={() =>
-                  setShare({
-                    kind: "compare",
-                    beforeUrl: photoUrl(oldestPhoto),
-                    afterUrl: photoUrl(latestPhoto),
-                    beforeDate: oldestPhoto ? shortDate(oldestPhoto.photo_date) : null,
-                    afterDate: latestPhoto ? shortDate(latestPhoto.photo_date) : null,
-                  })
-                }
-                className="mt-3 min-h-11 w-full rounded-xl border border-[#30454E] text-sm font-semibold disabled:opacity-40"
-              >
-                {oldestPhoto && latestPhoto ? "ビフォーアフターをシェアする" : "写真が2枚あるとビフォーアフターを作れます"}
-              </button>
-            </section>
-
-            <MonthReport visitGoal={visitGoal} onShare={setShare} />
-
-            {progressReports && progressReports.length > 0 ? (
-              <section className="rounded-2xl bg-[#192A35] p-4">
-                <h2 className="text-sm font-semibold">これまでの成長レポート</h2>
-                <div className="mt-3 space-y-2">
-                  {progressReports.map((report) => (
-                    <div key={report.yearMonth} className="flex items-center justify-between gap-3 rounded-xl bg-[#223742] px-3 py-3">
-                      <div>
-                        <div className="text-sm font-semibold">{report.yearMonthLabel}</div>
-                        <div className="text-[11px] text-[#91A6B0]">来店 {report.visitCount}回</div>
-                      </div>
-                      {report.pdfUrl ? (
-                        <a href={report.pdfUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-[#48E5B5]">
-                          PDF
-                        </a>
-                      ) : (
-                        <span className="text-xs text-[#91A6B0]">PDFなし</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </section>
-            ) : null}
-
-            <MemberNutritionTargetReadOnly target={nutritionTarget} loading={nutritionLoading} />
-            {weightLogEnabled ? (
-              <div className="overflow-hidden rounded-2xl">
-                <WeightLogPanel />
-              </div>
-            ) : (
-              <section className="rounded-2xl bg-[#192A35] p-4 text-sm text-[#91A6B0]">体重記録はいま開けません。</section>
-            )}
-          </div>
+          <BodyAnalysisPanel
+            activityLoading={activityLoading}
+            activityError={activityError}
+            partDetails={activity?.partDetails ?? null}
+            visitGoal={visitGoal}
+            weightGoal={activity?.goals.weight?.target ?? null}
+            fatGoal={activity?.goals.bodyFat?.target ?? null}
+            hearingWeight={activity?.goals.weight?.current ?? null}
+            hearingFat={activity?.goals.bodyFat?.current ?? null}
+            bodyPhotos={bodyPhotos}
+            goalPhotos={goalPhotos}
+            nutritionTarget={nutritionTarget}
+            nutritionLoading={nutritionLoading}
+            progressReports={progressReports}
+            weightLogEnabled={weightLogEnabled}
+            onShare={setShare}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onGoalPhotos={() => setGoalPhotoOpen(true)}
+          />
         ) : null}
 
         {tab === "me" ? (
@@ -1058,8 +948,7 @@ export function MemberLabPage({
                 通知とアカウント設定
               </button>
               <LinkRow href="/meal-log" label="食事パーソナル" />
-              <LinkRow href="/booking" label="予約ページ" />
-              <LinkRow href="/member?classic=1" label="いまのマイページ" />
+              <LinkRow href="/member/reservations" label="予約管理" />
               <a
                 href="/api/member/tickets/checkout?koma=1"
                 className="flex min-h-12 items-center rounded-2xl bg-[#192A35] px-4 text-sm font-semibold"
@@ -1075,7 +964,7 @@ export function MemberLabPage({
               </button>
             </div>
             <p className="text-[11px] leading-relaxed text-[#91A6B0]">
-              この画面は SAK004 だけのテストです。予約の受付や変更は、いままでのページのままです。
+              この画面は SAK004 だけのテストです。予約の確認と変更は、予約管理から行います。
             </p>
           </div>
         ) : null}
@@ -1111,13 +1000,13 @@ export function MemberLabPage({
       >
         <div className="mx-auto flex max-w-md">
           {navItem("home", "ホーム", Home)}
-          <a
-            href="/booking"
+          <Link
+            href="/member/reservations"
             className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#91A6B0]"
           >
             <Calendar size={20} strokeWidth={1.8} />
             予約
-          </a>
+          </Link>
           {navItem("karte", "カルテ", ClipboardList)}
           {navItem("body", "身体分析", Activity)}
           {navItem("me", "マイ情報", User)}
@@ -1132,26 +1021,6 @@ function Mini({ label, value }: { label: string; value: string }) {
     <div className="rounded-lg bg-[#192A35] px-2 py-2">
       <div className="text-[10px] text-[#91A6B0]">{label}</div>
       <div className="mt-0.5 break-words text-xs font-semibold">{value}</div>
-    </div>
-  );
-}
-
-function PhotoTile({ label, date, url }: { label: string; date: string | null; url: string | null }) {
-  const dt = date ? DateTime.fromISO(date, { zone: TZ }) : null;
-  return (
-    <div className="overflow-hidden rounded-xl bg-[#223742]">
-      <div className="px-2 py-1.5 text-[10px] font-semibold tracking-wide text-[#91A6B0]">
-        {label}
-        {dt?.isValid ? ` ${dt.toFormat("yyyy/M/d")}` : ""}
-      </div>
-      <div className="aspect-[3/4] bg-[#0E1922]">
-        {url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt={label} className="h-full w-full object-cover" />
-        ) : (
-          <div className="flex h-full items-center justify-center text-xs text-[#91A6B0]">未登録</div>
-        )}
-      </div>
     </div>
   );
 }

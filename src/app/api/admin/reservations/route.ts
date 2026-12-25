@@ -17,6 +17,7 @@ import {
   isSakuragichoSameDayFreeze,
   SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE,
 } from "@/lib/booking/sakuragichoTodayFreeze";
+import { januaryBookingOpenForMember } from "@/lib/booking/januaryEarlyAccess";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -148,7 +149,7 @@ async function fetchShiftsForCapacityCheck(params: {
     }
   }
 
-  if (dateYmd.startsWith("2026-12-")) {
+  if (dateYmd.startsWith("2026-12-") || dateYmd.startsWith("2027-01-")) {
     const draftQ = await (supabase as any)
       .from("trainer_shifts")
       .select("trainer_id, start_local, end_local, is_break, status")
@@ -218,6 +219,16 @@ export async function POST(request: Request) {
     const bookingYmd = dayjs(start_at).tz("Asia/Tokyo").format("YYYY-MM-DD");
     if (isSakuragichoSameDayFreeze({ storeName: store.name, dateYmd: bookingYmd })) {
       return jsonResponse({ error: SAKURAGICHO_SAME_DAY_CLOSED_MESSAGE }, 409);
+    }
+    const januaryOpen = await januaryBookingOpenForMember({
+      supabase,
+      storeId: store_id,
+      storeName: store.name,
+      ymd: bookingYmd,
+      memberId: member_id ?? null,
+    });
+    if (!januaryOpen) {
+      return jsonResponse({ error: "1月のご予約は、対象の会員様から先に開いています" }, 400);
     }
 
     const trialGuestName = String(guest_name ?? "").trim();
