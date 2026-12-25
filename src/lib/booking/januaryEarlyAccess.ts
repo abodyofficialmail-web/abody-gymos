@@ -3,7 +3,7 @@
  *
  * 東京4店舗の1月シフトは、2026-12-27 12:00（日本時間）までは下書き。
  * 指定した会員だけが、2026-12-25 12:30 からその下書きを予約できる。
- * 2026-12-27 12:00 以降は全員に開く。福岡は対象外。
+ * 2026-12-27 12:00 以降は全員に開く。福岡店のシフトは対象外。
  */
 
 export const JANUARY_BOOKING_MONTH = "2027-01";
@@ -15,10 +15,15 @@ export const JANUARY_PUBLIC_AT_MS = Date.parse(JANUARY_PUBLIC_AT_ISO);
 export const TOKYO_JANUARY_STORES = ["恵比寿", "上野", "新宿", "桜木町"] as const;
 const TOKYO_STORE_SET = new Set<string>(TOKYO_JANUARY_STORES);
 
-/** 福岡の会員は含めない。 */
+/** 送付名簿の72名。福岡店の会員も含める。 */
 export const JANUARY_EARLY_ACCESS_CODES = [
   "EBI027",
   "EBI031",
+  "FUK001",
+  "FUK006",
+  "FUK007",
+  "FUK009",
+  "FUK010",
   "SAK053",
   "SAK067",
   "SHI003",
