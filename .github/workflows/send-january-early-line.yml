@@ -1,0 +1,38 @@
+name: Send January early access LINE
+
+# 最終61名へ1月先行開放のLINEを送る。本番API経由。最初は件数確認だけ。
+# 必要な Secrets: SUPABASE_SERVICE_ROLE_KEY
+
+on:
+  push:
+    branches:
+      - cursor/january-early-final-line
+    paths:
+      - .github/workflows/send-january-early-line.yml
+      - scripts/send-january-early-line.mjs
+
+concurrency:
+  group: send-january-early-line
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Count recipients without sending
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          MEMBER_PLANS_API_URL: https://abody-gymos.vercel.app
+        run: |
+          set -euo pipefail
+          export SUPABASE_SERVICE_ROLE_KEY="$(printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | tr -d '\r\n')"
+          node scripts/send-january-early-line.mjs
