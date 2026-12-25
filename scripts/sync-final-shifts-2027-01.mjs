@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
  * 2027-01 東京4店舗のシフト（恵比寿・上野・新宿・桜木町）
  *
  * 福岡は触らない。11月・12月の正本は変えない。
- * 基本は同時1人。
+ * 基本は同時1人。上野の1/10だけ、ひろむとたけはるの2ブース。
  * --apply は status=draft。会員画面は下書きを出さない。
  * 1月の東京4店舗に予約が1件でもあれば書き込まない。
  * 今回の保存では --apply も予約公開もしていない。
@@ -87,7 +87,7 @@ const SHIFTS = [
 
   ["2027-01-10", "10:00", "15:00", "ゆうと", "恵比寿"],
   ["2027-01-10", "10:00", "18:00", "ひろむ", "上野"],
-  ["2027-01-10", "10:00", "18:00", "たけはる", "桜木町"],
+  ["2027-01-10", "10:00", "18:00", "たけはる", "上野"],
 
   ["2027-01-11", "10:00", "13:00", "ゆうと", "新宿"],
   ["2027-01-11", "17:00", "22:00", "ゆうと", "恵比寿"],
@@ -117,7 +117,7 @@ const SHIFTS = [
 
   ["2027-01-16", "11:00", "18:00", "りょう", "新宿"],
   ["2027-01-16", "09:00", "16:00", "せいや", "上野"],
-  ["2027-01-16", "10:00", "15:00", "たけはる", "上野"],
+  ["2027-01-16", "10:00", "15:00", "たけはる", "桜木町"],
 
   ["2027-01-17", "10:00", "15:00", "ゆうと", "恵比寿"],
   ["2027-01-17", "09:00", "17:00", "ひろむ", "上野"],
@@ -462,7 +462,7 @@ function validate(rows) {
     const k = `${r.trainer_name}|${r.shift_date}`;
     if (!byTrainerDay.has(k)) byTrainerDay.set(k, []);
     byTrainerDay.get(k).push(r);
-    if (r.trainer_name === "たけはる" && r.store_name !== "桜木町" && !(r.shift_date === ymd(16) && r.store_name === "上野")) {
+    if (r.trainer_name === "たけはる" && r.store_name !== "桜木町" && !(r.shift_date === ymd(10) && r.store_name === "上野")) {
       errors.push(`たけはるが桜木町以外です: ${r.shift_date} ${r.store_name}`);
     }
     if (["こうへい", "あいと", "だいき"].includes(r.trainer_name)) {
@@ -504,7 +504,7 @@ function validate(rows) {
   for (const [k, list] of byStoreDay) {
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
-        if (list[i].trainer_name !== list[j].trainer_name && overlaps(list[i], list[j])) {
+        if (k !== "上野|2027-01-10" && list[i].trainer_name !== list[j].trainer_name && overlaps(list[i], list[j])) {
           errors.push(`同時2人です: ${k}`);
         }
       }
@@ -580,8 +580,12 @@ function validate(rows) {
     errors.push("たけはるの1/4は16:00–22:00ではありません");
   }
   const take16 = rows.filter((r) => r.shift_date === ymd(16) && r.trainer_name === "たけはる");
-  if (take16.length !== 1 || take16[0].store_name !== "上野" || take16[0].start_local.slice(0, 5) !== "10:00" || take16[0].end_local.slice(0, 5) !== "15:00") {
-    errors.push("たけはるの1/16は上野10:00–15:00ではありません");
+  if (take16.length !== 1 || take16[0].store_name !== "桜木町" || take16[0].start_local.slice(0, 5) !== "10:00" || take16[0].end_local.slice(0, 5) !== "15:00") {
+    errors.push("たけはるの1/16は桜木町10:00–15:00ではありません");
+  }
+  const take10 = rows.filter((r) => r.shift_date === ymd(10) && r.trainer_name === "たけはる");
+  if (take10.length !== 1 || take10[0].store_name !== "上野" || take10[0].start_local.slice(0, 5) !== "10:00" || take10[0].end_local.slice(0, 5) !== "18:00") {
+    errors.push("たけはるの1/10は上野10:00–18:00ではありません");
   }
 
   for (const r of rows) {
@@ -804,7 +808,7 @@ async function main() {
     shiftStatus: shiftStatusForApply(),
     stores: STORE_NAMES,
     fukuoka: "変更なし",
-    booth: "同時1人",
+    booth: "基本は同時1人。上野の1/10だけ2ブース",
     slots: slots.total,
     slotsByStore: slots.per,
     payrollYen: pay.total,
