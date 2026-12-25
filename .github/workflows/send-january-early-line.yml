@@ -1,6 +1,6 @@
 name: Send January early access LINE
 
-# 最終61名へ1月先行開放のLINEを送る。本番API経由。最初は件数確認だけ。
+# 最終61名へ1月先行開放のLINEを送る。本番API経由。本番反映後の件数確認。
 # 必要な Secrets: SUPABASE_SERVICE_ROLE_KEY
 
 on:
