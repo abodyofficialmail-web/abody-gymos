@@ -81,6 +81,10 @@
       "schedule": "0 3-5 27 12 *"
     },
     {
+      "path": "/api/cron/january-public-line",
+      "schedule": "0 3-5 27 12 *"
+    },
+    {
       "path": "/api/cron/december-public-line",
       "schedule": "0 9-12 27 11 *"
     },
