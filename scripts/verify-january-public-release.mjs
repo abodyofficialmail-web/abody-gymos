@@ -78,7 +78,11 @@ async function main() {
     (q) => q.eq("reason", "january_2027_early_access_line"),
   );
 
-  const members = await fetchAll(supabase, "members", "id, member_code, line_user_id");
+  const members = await fetchAll(
+    supabase,
+    "members",
+    "id, member_code, name, display_name, membership_status, is_active, line_user_id",
+  );
   const byId = new Map(members.map((m) => [String(m.id), m]));
   const publicIds = new Set(publicLedger.map((r) => String(r.member_id ?? "")).filter(Boolean));
   let publicOnEarly = 0;
@@ -109,8 +113,42 @@ async function main() {
     chatError = e instanceof Error ? e.message : String(e);
   }
 
+  function isActive(member) {
+    const status = String(member.membership_status ?? "").toLowerCase();
+    if (status === "active") return true;
+    if (status === "hiatus" || status === "withdrawn") return false;
+    return member.is_active === true;
+  }
+  function isTestName(name) {
+    return /テスト/.test(String(name ?? "").replace(/\s/g, ""));
+  }
+  function isMealAccount(memberCode) {
+    const code = String(memberCode ?? "")
+      .trim()
+      .toUpperCase()
+      .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+    return /^MPS\d{3}$/.test(code);
+  }
+
+  const missed = [];
+  const noLine = [];
+  for (const member of members) {
+    const code = String(member.member_code ?? "").trim().toUpperCase();
+    if (!member.id || EARLY_CODES.has(code)) continue;
+    if (!isActive(member)) continue;
+    if (isTestName(member.name) || isTestName(member.display_name) || isMealAccount(code)) continue;
+    const name = String(member.display_name || member.name || "");
+    if (!member.line_user_id) {
+      noLine.push({ code, name });
+      continue;
+    }
+    if (!publicIds.has(String(member.id))) missed.push({ code, name });
+  }
+
   const created = publicLedger.map((r) => r.created_at).filter(Boolean).sort();
   console.log(JSON.stringify({
+    missed,
+    noLine,
     stores: stores.map((s) => s.name).sort(),
     januaryTokyoShifts: shifts.length,
     shiftStatus,
