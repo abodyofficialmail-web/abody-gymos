@@ -265,6 +265,18 @@ async function main() {
   const janStatus = {};
   for (const s of januaryShifts) janStatus[s.status] = (janStatus[s.status] ?? 0) + 1;
 
+  const januaryTrioShifts = januaryShifts
+    .filter((s) => TRAINERS.includes(s.trainer))
+    .map((s) => ({
+      date: s.date,
+      trainer: s.trainer,
+      store: s.store,
+      shift: `${fmt(s.start)}-${fmt(s.end)}`,
+      status: s.status,
+      breaks: s.breaks.map((b) => `${fmt(b.start)}-${fmt(b.end)}`),
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.trainer.localeCompare(b.trainer, "ja") || a.shift.localeCompare(b.shift));
+
   console.log(
     JSON.stringify(
       {
@@ -277,6 +289,7 @@ async function main() {
           januaryReservations: { count: janReservations.count, fetched: janReservations.fetched },
         },
         januaryShiftStatus: janStatus,
+        januaryTrioShifts,
         note: "主候補は、たけはるとひろむが休憩なしで1時間勤務し、ゆうとがその1時間シフトに入っていない枠。予約率=12月の予約コマ÷開放枠。キャンセル除外。会員名は出さない。",
         decemberHourly: hourly,
         yutoFreeBothWorkingThrough10: yutoFreeBothWorking.filter((r) => r.through10),
