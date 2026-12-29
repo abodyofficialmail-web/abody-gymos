@@ -250,7 +250,10 @@ export function MemberBookingPlanSection({
       {snapshot ? (
         <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 space-y-0.5">
           <div>
-            保持中: {snapshot.holdKoma} / {snapshot.maxHoldKoma ?? "—"} コマ
+            保持中: {snapshot.holdKoma}
+            {snapshot.monthlyMaxKoma != null && snapshot.plan !== "this_month_10"
+              ? " コマ"
+              : ` / ${snapshot.maxHoldKoma ?? "—"} コマ`}
           </div>
           <div>
             今週: {snapshot.weekKoma} コマ
@@ -258,9 +261,14 @@ export function MemberBookingPlanSection({
             {snapshot.weeklyMaxKoma != null && snapshot.mixThisWeek ? ` / 上限 ${snapshot.weeklyMaxKoma}` : ""}
           </div>
           {snapshot.monthlyMaxKoma != null ? (
-            <div>
-              今月消化: {snapshot.monthKoma} / {snapshot.monthlyMaxKoma} コマ
-            </div>
+            <>
+              <div>
+                今月消化: {snapshot.monthKoma} / {snapshot.monthlyMaxKoma} コマ
+              </div>
+              <div>
+                来月: {snapshot.nextMonthKoma ?? 0} / {snapshot.monthlyMaxKoma} コマ
+              </div>
+            </>
           ) : null}
           {snapshot.maxDailyKoma != null ? <div>本日: {snapshot.dailyKomaToday} / {snapshot.maxDailyKoma} コマ</div> : null}
           <div>残チケット: {snapshot.ticketKoma} コマ</div>
