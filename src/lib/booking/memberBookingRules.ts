@@ -109,11 +109,17 @@ export type MemberBookingSnapshot = {
   weeklyMaxKoma: number | null;
   mixThisWeek: boolean;
   monthKoma: number;
+  nextMonthKoma: number;
   monthlyMaxKoma: number | null;
   monthCycleStartYmd: string | null;
   monthCycleEndExclusiveYmd: string | null;
   blockedDates: string[];
 };
+
+/** 月回数プランは各月の上限だけ見る。今月の未消化で翌月分を削らない。今月10コマは一度に持つ上限も残す。 */
+export function usesMonthScopedQuota(plan: MembershipPlan | null | undefined): boolean {
+  return plan === "monthly_4" || plan === "monthly_8" || plan === "monthly_10" || plan === "monthly_20";
+}
 
 export type MembershipCycle = {
   startYmd: string;
@@ -301,6 +307,13 @@ export function summarizeMemberBookingState(params: {
     limits?.monthlyMaxKoma != null
       ? membershipCycleContaining({ joinedAtYmd: params.joinedAtYmd, atIso: params.nowIso, zone })
       : null;
+  const nextCycle = cycle
+    ? membershipCycleContaining({
+        joinedAtYmd: params.joinedAtYmd,
+        atIso: DateTime.fromISO(cycle.endExclusiveYmd, { zone }).toUTC().toISO()!,
+        zone,
+      })
+    : null;
   return {
     plan: params.plan,
     ticketKoma: Math.max(0, params.ticketKoma),
@@ -314,6 +327,7 @@ export function summarizeMemberBookingState(params: {
       rows.filter((r) => isConfirmed(r) && weekStartYmd(r.start_at, zone) === weekStartYmd(params.nowIso, zone))
     ),
     monthKoma: cycle ? komaInCycle(rows, cycle, zone, true) : 0,
+    nextMonthKoma: nextCycle ? komaInCycle(rows, nextCycle, zone, true) : 0,
     monthlyMaxKoma: limits?.monthlyMaxKoma ?? null,
     monthCycleStartYmd: cycle?.startYmd ?? null,
     monthCycleEndExclusiveYmd: cycle?.endExclusiveYmd ?? null,
@@ -331,9 +345,22 @@ function ticketsForOverflow(used: number, adding: number, cap: number): number {
 /** いま追加で取れるコマ数。月4/8/20・今月10はチケットでも上限を超えない。未設定は制限なし。 */
 export function remainingBookableKoma(snap: MemberBookingSnapshot): number | null {
   if (!snap.plan || snap.maxHoldKoma == null) return null;
-  const holdLeft = Math.max(0, snap.maxHoldKoma - snap.holdKoma);
   const tickets = Math.max(0, snap.ticketKoma);
-  if (snap.plan === "ticket") return Math.min(holdLeft, tickets);
+  if (snap.plan === "ticket") {
+    const holdLeft = Math.max(0, snap.maxHoldKoma - snap.holdKoma);
+    return Math.min(holdLeft, tickets);
+  }
+  if (usesMonthScopedQuota(snap.plan) && snap.monthlyMaxKoma != null) {
+    const monthLeft = Math.max(0, snap.monthlyMaxKoma - snap.monthKoma);
+    const nextMonthKoma = Math.max(0, snap.nextMonthKoma ?? 0);
+    const nextMonthLeft = Math.max(0, snap.monthlyMaxKoma - nextMonthKoma);
+    // 翌月の予約が始まっているか、今月分を使い切っているときは翌月分も足す
+    const includeNextMonth = nextMonthKoma > 0 || monthLeft === 0;
+    const planLeft = monthLeft + (includeNextMonth ? nextMonthLeft : 0);
+    if (isHardMonthlyCapPlan(snap.plan)) return planLeft;
+    return planLeft + tickets;
+  }
+  const holdLeft = Math.max(0, snap.maxHoldKoma - snap.holdKoma);
   const monthLeft =
     snap.monthlyMaxKoma == null
       ? Number.POSITIVE_INFINITY
@@ -385,8 +412,9 @@ export function evaluateMemberBooking(input: BookingRuleInput): BookingRuleResul
     ticketsNeeded = newKoma;
   }
 
-  const currentHold = holdKoma(rows, input.nowIso, zone);
-  const holdOverflow = currentHold + newKoma > limits.maxHoldKoma;
+  const enforceHold = !usesMonthScopedQuota(plan);
+  const currentHold = enforceHold ? holdKoma(rows, input.nowIso, zone) : 0;
+  const holdOverflow = enforceHold && currentHold + newKoma > limits.maxHoldKoma;
   const cycle =
     limits.monthlyMaxKoma != null
       ? membershipCycleContaining({

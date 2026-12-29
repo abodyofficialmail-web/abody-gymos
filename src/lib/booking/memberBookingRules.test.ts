@@ -297,6 +297,45 @@ describe("evaluateMemberBooking", () => {
     assert.equal(fifth.reason, "quota");
   });
 
+  it("lets monthly 20 book next month even when this month still has leftover holds", () => {
+    const decemberLeft = [
+      res({ start_at: iso("2026-12-29", "11:00"), end_at: iso("2026-12-29", "11:30") }),
+      res({ start_at: iso("2026-12-29", "11:30"), end_at: iso("2026-12-29", "12:00") }),
+    ];
+    const january = Array.from({ length: 9 }, (_, i) => {
+      const day = String(5 + i * 3).padStart(2, "0");
+      return [
+        res({ start_at: iso(`2027-01-${day}`, "10:00"), end_at: iso(`2027-01-${day}`, "10:30") }),
+        res({ start_at: iso(`2027-01-${day}`, "10:30"), end_at: iso(`2027-01-${day}`, "11:00") }),
+      ];
+    }).flat();
+    const nowIso = iso("2026-12-28", "21:41");
+    const twentieth = evaluateMemberBooking({
+      plan: "monthly_20",
+      ticketKoma: 0,
+      reservations: [...decemberLeft, ...january],
+      blockedDates: [],
+      candidate: { start_at: iso("2027-01-07", "10:00"), end_at: iso("2027-01-07", "11:00"), store_id: STORE_A },
+      nowIso,
+    });
+    assert.equal(january.length, 18);
+    assert.equal(twentieth.ok, true);
+    const twentyFirst = evaluateMemberBooking({
+      plan: "monthly_20",
+      ticketKoma: 0,
+      reservations: [
+        ...decemberLeft,
+        ...january,
+        res({ start_at: iso("2027-01-07", "10:00"), end_at: iso("2027-01-07", "11:00") }),
+      ],
+      blockedDates: [],
+      candidate: { start_at: iso("2027-01-06", "10:00"), end_at: iso("2027-01-06", "10:30"), store_id: STORE_A },
+      nowIso,
+    });
+    assert.equal(twentyFirst.ok, false);
+    assert.equal(twentyFirst.reason, "quota");
+  });
+
   it("lets monthly 10 book 2 koma on the same day and blocks a 3rd", () => {
     const second = evaluateMemberBooking({
       plan: "monthly_10",
@@ -658,7 +697,33 @@ describe("remainingBookableKoma", () => {
     });
     assert.equal(atCap.monthKoma, 10);
     assert.equal(atCap.holdKoma, 10);
-    assert.equal(remainingBookableKoma(atCap), 3);
+    assert.equal(atCap.nextMonthKoma, 0);
+    assert.equal(remainingBookableKoma(atCap), 13);
+  });
+
+  it("counts leftover this month separately from next month for monthly 20", () => {
+    const reservations = [
+      ...Array.from({ length: 10 }, (_, i) => {
+        const day = String(i + 1).padStart(2, "0");
+        return res({ start_at: iso(`2026-12-${day}`, "10:00"), end_at: iso(`2026-12-${day}`, "11:00") });
+      }),
+      res({ start_at: iso("2026-12-29", "11:00"), end_at: iso("2026-12-29", "12:00") }),
+      ...Array.from({ length: 9 }, (_, i) => {
+        const day = String(5 + i * 3).padStart(2, "0");
+        return res({ start_at: iso(`2027-01-${day}`, "10:00"), end_at: iso(`2027-01-${day}`, "11:00") });
+      }),
+    ];
+    const snap = summarizeMemberBookingState({
+      plan: "monthly_20",
+      ticketKoma: 0,
+      reservations,
+      blockedDates: [],
+      nowIso: iso("2026-12-28", "21:41"),
+    });
+    assert.equal(snap.holdKoma, 20);
+    assert.equal(snap.monthKoma, 22);
+    assert.equal(snap.nextMonthKoma, 18);
+    assert.equal(remainingBookableKoma(snap), 2);
   });
 
   it("returns null when plan is unset", () => {
