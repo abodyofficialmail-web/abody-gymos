@@ -1,30 +1,24 @@
 "use client";
 
-import { BodyMap, partFrequencyColor } from "@/components/member/lab/BodyMap";
 import { MonthReport } from "@/components/member/lab/MonthReport";
+import { PostureEvalSection } from "@/components/member/lab/PostureEvalSection";
 import type { ShareDraft } from "@/components/member/lab/ShareStudio";
 import type { MemberBodyPhotoSetView } from "@/lib/memberBodyPhotos";
-import {
-  buildPartInsight,
-  type LabPartDetailPeriod,
-  type LabPartDetailSummary,
-} from "@/lib/memberLabActivity";
+import { type LabPartDetailSummary } from "@/lib/memberLabActivity";
 import { formatIntakeLabel, type MemberNutritionTargetView } from "@/lib/memberNutritionTargets";
 import type { MemberWeightLogStats, MemberWeightLogView } from "@/lib/memberWeightLogs";
 import { DateTime } from "luxon";
 import { useEffect, useMemo, useState } from "react";
 
 const TZ = "Asia/Tokyo";
-const PART_LABEL: Record<string, string> = { 腹筋: "腹部・体幹" };
 const BODY_TABS = [
   ["photos", "身体の変化"],
-  ["parts", "部位分析"],
+  ["posture", "姿勢評価"],
   ["metrics", "体重・栄養"],
   ["report", "レポート"],
 ] as const;
 
 type BodyTab = (typeof BODY_TABS)[number][0];
-type PartPeriod = "thisWeek" | "thisMonth" | "lastMonth";
 type ReportItem = { yearMonth: string; yearMonthLabel: string; visitCount: number; pdfUrl: string | null };
 
 type WeightResponse = {
@@ -33,10 +27,6 @@ type WeightResponse = {
   stats: MemberWeightLogStats;
   error?: string;
 };
-
-function partLabel(part: string) {
-  return PART_LABEL[part] ?? part;
-}
 
 function photoUrl(set: MemberBodyPhotoSetView | null | undefined) {
   if (!set) return null;
@@ -65,9 +55,6 @@ function commaLabel(label: string) {
 }
 
 export function BodyAnalysisPanel({
-  activityLoading,
-  activityError,
-  partDetails,
   visitGoal,
   weightGoal,
   fatGoal,
@@ -124,8 +111,8 @@ export function BodyAnalysisPanel({
           </button>
         ))}
       </div>
-      {section === "parts" ? (
-        <PartsSection loading={activityLoading} error={activityError} details={partDetails} />
+      {section === "posture" ? (
+        <PostureEvalSection bodyPhotos={bodyPhotos} onNeedPhotos={() => setSection("photos")} />
       ) : null}
       {section === "photos" ? (
         <PhotosSection bodyPhotos={bodyPhotos} goalPhotos={goalPhotos} onShare={onShare} onGoalPhotos={onGoalPhotos} />
@@ -146,153 +133,6 @@ export function BodyAnalysisPanel({
         <MonthReport visitGoal={visitGoal} progressReports={progressReports} onShare={onShare} detailed />
       ) : null}
     </div>
-  );
-}
-
-function PartsSection({
-  loading,
-  error,
-  details,
-}: {
-  loading: boolean;
-  error: string | null;
-  details: LabPartDetailSummary | null;
-}) {
-  const [period, setPeriod] = useState<PartPeriod>("thisMonth");
-  const [selected, setSelected] = useState<string | null>(null);
-  const current: LabPartDetailPeriod | null = details?.[period] ?? null;
-  const counts = Object.fromEntries((current?.parts ?? []).map((row) => [row.part, row.count]));
-  const max = Math.max(1, ...(current?.parts ?? []).map((row) => row.count));
-  const selectedPart = current?.parts.find((row) => row.part === selected) ?? null;
-  const insight = current ? buildPartInsight(current) : null;
-  const periodLabel = period === "thisWeek" ? "今週" : period === "lastMonth" ? "前月" : DateTime.now().setZone(TZ).toFormat("M月");
-
-  return (
-    <section className="space-y-3">
-      <div className="rounded-2xl bg-[#192A35] p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">トレーニング分析</h2>
-          <div className="text-xs font-semibold text-[#48E5B5]">{periodLabel}</div>
-        </div>
-        <p className="mt-1 text-[11px] leading-relaxed text-[#91A6B0]">
-          色は筋肉の発達ではなく、カルテに残った実施日数です。同じ日の同じ部位は1回として数えます。
-        </p>
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          {(
-            [
-              ["thisWeek", "今週"],
-              ["thisMonth", "今月"],
-              ["lastMonth", "前月"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                setPeriod(id);
-                setSelected(null);
-              }}
-              className={`min-h-10 rounded-xl text-sm font-semibold ${
-                period === id ? "bg-[#48E5B5] text-[#0E1922]" : "bg-[#223742] text-[#91A6B0]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {loading ? <p className="mt-3 text-sm text-[#91A6B0]">集計しています</p> : null}
-        {error ? <p className="mt-3 text-sm text-[#91A6B0]">部位の記録を読み込めませんでした。</p> : null}
-        <div className="mt-3">
-          <div className="mb-2 text-[11px] font-semibold tracking-[0.14em] text-[#64B8DB]">MUSCLE ACTIVITY</div>
-          <BodyMap counts={counts} selected={selected} onSelect={(part) => setSelected((current) => (current === part ? null : part))} />
-        </div>
-        <div className="mt-3 grid grid-cols-4 gap-1 text-center text-[10px] text-[#91A6B0]">
-          {[
-            [0, "0回"],
-            [1, "1〜2回"],
-            [3, "3〜4回"],
-            [5, "5回以上"],
-          ].map(([count, label]) => (
-            <div key={String(label)}>
-              <div className="mx-auto h-3 rounded-full" style={{ background: partFrequencyColor(Number(count)) }} />
-              <div className="mt-1">{label}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="rounded-2xl bg-[#192A35] p-4">
-        <h3 className="text-sm font-semibold">部位別の実施日数</h3>
-        <div className="mt-3 space-y-2">
-          {(current?.parts ?? [])
-            .filter((row) => ["胸", "背中", "肩", "腕", "腹筋", "脚", "お尻"].includes(row.part))
-            .map((row) => (
-              <button key={row.part} type="button" onClick={() => setSelected((current) => (current === row.part ? null : row.part))} className="block w-full text-left">
-                <div className="flex items-center justify-between text-xs">
-                  <span>{partLabel(row.part)}</span>
-                  <span className="text-[#91A6B0]">{row.count}回</span>
-                </div>
-                <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#223742]">
-                  <div
-                    className="h-2 rounded-full"
-                    style={{ width: `${Math.round((row.count / max) * 100)}%`, background: partFrequencyColor(row.count) }}
-                  />
-                </div>
-              </button>
-            ))}
-        </div>
-        {(current?.parts ?? []).some((row) => (row.part === "ピラティス" || row.part === "有酸素") && row.count > 0) ? (
-          <div className="mt-3 space-y-1 text-xs text-[#91A6B0]">
-            {(current?.parts ?? [])
-              .filter((row) => (row.part === "ピラティス" || row.part === "有酸素") && row.count > 0)
-              .map((row) => (
-                <div key={row.part}>
-                  {row.part} {row.count}回
-                </div>
-              ))}
-          </div>
-        ) : null}
-        {current && !current.recorded ? <p className="mt-3 text-sm text-[#91A6B0]">この期間の部位記録はまだありません。</p> : null}
-        {current && current.unclassified.length > 0 ? (
-          <div className="mt-3 rounded-xl bg-[#223742] px-3 py-2 text-xs text-[#91A6B0]">
-            未分類：
-            {current.unclassified.map((item) => `${item.name} ${item.count}回`).join("、")}
-            。実施0回の部位とは分けています。
-          </div>
-        ) : null}
-      </div>
-
-      {selectedPart ? (
-        <div className="rounded-2xl bg-[#223742] p-4">
-          <div className="text-sm font-semibold">{partLabel(selectedPart.part)}</div>
-          <div className="mt-1 text-xs text-[#91A6B0]">
-            実施 {selectedPart.count}回
-            {selectedPart.lastDate ? ` · 最終 ${selectedPart.lastDate}` : " · この期間の記録なし"}
-          </div>
-          {selectedPart.exercises.length > 0 ? (
-            <div className="mt-2 space-y-1 text-sm">
-              {selectedPart.exercises.map((exercise) => (
-                <div key={exercise.name} className="flex justify-between gap-3">
-                  <span>{exercise.name}</span>
-                  <span className="text-[#91A6B0]">
-                    {exercise.count}回 · {exercise.lastDate}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-2 text-xs text-[#91A6B0]">この部位に結びつく種目名は、まだ記録にありません。</p>
-          )}
-        </div>
-      ) : null}
-
-      {insight ? (
-        <div className="rounded-2xl bg-[#192A35] p-4">
-          <div className="text-[11px] font-semibold tracking-[0.14em] text-[#48E5B5]">TRAINING INSIGHT</div>
-          <p className="mt-2 text-sm leading-relaxed">{insight}</p>
-        </div>
-      ) : null}
-    </section>
   );
 }
 
