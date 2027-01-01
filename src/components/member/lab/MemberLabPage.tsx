@@ -19,7 +19,7 @@ import { ShareStudio, type ShareDraft } from "@/components/member/lab/ShareStudi
 import { Activity, Bell, Calendar, Check, ChevronLeft, ChevronRight, ClipboardList, Clock, Dumbbell, Home, Image as ImageIcon, Pencil, Share2, Trophy, User } from "lucide-react";
 import { DateTime } from "luxon";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 const TZ = "Asia/Tokyo";
 const DOW = ["日", "月", "火", "水", "木", "金", "土"];
@@ -451,7 +451,11 @@ export function MemberLabPage({
       className="min-h-screen bg-[#0E1922] text-white"
       style={{ fontFamily: '"Noto Sans JP", "Hiragino Sans", sans-serif' }}
     >
-      <div className="mx-auto min-h-screen w-full max-w-md pb-28">
+      <div
+        className={`mx-auto w-full max-w-md ${
+          tab === "karte" && !settingsOpen ? "flex h-[100dvh] flex-col overflow-hidden" : "min-h-screen pb-28"
+        }`}
+      >
         {settingsOpen ? (
           <div className="space-y-4 px-4 pt-5">
             <header className="flex items-center gap-2">
@@ -821,79 +825,93 @@ export function MemberLabPage({
         ) : null}
 
         {tab === "karte" ? (
-          <div className="space-y-4 px-4 pt-5">
-            <header>
+          <div className="flex min-h-0 flex-1 flex-col pt-5">
+            <header className="px-4">
               <div className="text-[11px] font-semibold tracking-[0.18em] text-[#48E5B5]">TRAINING</div>
               <h1 className="mt-1 text-xl font-bold">カルテ</h1>
             </header>
-            <section className="rounded-2xl bg-[#192A35] p-4">
-              <h2 className="text-sm font-semibold">種目別の成長</h2>
-              <p className="mt-1 text-[11px] leading-relaxed text-[#91A6B0]">
-                {weightProgress?.yearMonthLabel ? `${weightProgress.yearMonthLabel}を基準に、カルテの重量だけを比べています。` : "カルテの重量だけを比べています。"}
-              </p>
-              {weightProgressLoading ? <p className="mt-3 text-sm text-[#91A6B0]">集計しています</p> : null}
-              {weightProgressError ? <p className="mt-3 text-sm text-[#E7C76B]">{weightProgressError}</p> : null}
-              {!weightProgressLoading && (weightProgress?.rows.length ?? 0) === 0 ? (
-                <p className="mt-3 text-sm text-[#91A6B0]">まだ重量記録のある種目がありません。</p>
-              ) : null}
-              <div className="mt-3 space-y-2">
-                {(weightProgress?.rows ?? []).map((row) => {
-                  const open = selectedExercise === row.exercise;
-                  const points = [
-                    { label: "初回", value: row.firstMax },
-                    ...(row.prevMonthMax != null ? [{ label: "先月", value: row.prevMonthMax }] : []),
-                    ...(row.hasCurrentMonth !== false ? [{ label: "今月", value: row.monthMax }] : []),
-                  ];
-                  return (
-                    <div key={row.exercise} className="rounded-xl bg-[#223742]">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedExercise(open ? null : row.exercise)}
-                        className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left"
-                      >
-                        <span className="min-w-0 break-words text-sm font-semibold">{row.exercise}</span>
-                        <span className="shrink-0 text-sm font-bold text-[#48E5B5]" style={{ fontFamily: "Inter, sans-serif" }}>
-                          {row.hasCurrentMonth === false ? "今月未実施" : formatKg(row.monthMax)}
-                        </span>
-                      </button>
-                      {open ? (
-                        <div className="border-t border-[#30454E] px-3 pb-3">
-                          <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                            <Mini label="初回" value={`${formatKg(row.firstMax)} ${row.firstDate}`} />
-                            <Mini label="先月" value={row.prevMonthMax != null ? formatKg(row.prevMonthMax) : "—"} />
-                            <Mini label="今月" value={row.hasCurrentMonth === false ? "—" : formatKg(row.monthMax)} />
-                            <Mini label="初回から" value={`${row.vsFirst > 0 ? "+" : ""}${formatKg(row.vsFirst)} / ${row.growthPct > 0 ? "+" : ""}${row.growthPct}%`} />
-                          </div>
-                          <Sparkline points={points} />
-                        </div>
+            <KarteSwipePager
+              pages={[
+                {
+                  id: "history",
+                  label: "トレーニング履歴",
+                  content: (
+                    <section className="space-y-2">
+                      {sessionNotes.length === 0 ? (
+                        <div className="rounded-2xl bg-[#192A35] px-4 py-4 text-sm text-[#91A6B0]">直近のトレーニング記録はまだありません。</div>
                       ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-            <section className="space-y-2">
-              <h2 className="px-1 text-sm font-semibold">トレーニング履歴</h2>
-              {sessionNotes.length === 0 ? (
-                <div className="rounded-2xl bg-[#192A35] px-4 py-4 text-sm text-[#91A6B0]">直近のトレーニング記録はまだありません。</div>
-              ) : null}
-              {sessionNotes.map((note) => {
-                const comment = trainerComment(note.content);
-                const dt = DateTime.fromISO(note.date, { zone: TZ });
-                return (
-                  <article key={note.id} className="rounded-2xl bg-[#192A35] p-4">
-                    <div className="text-sm font-bold">
-                      {dt.isValid ? `${dt.toFormat("M/d")}（${dowLabel(dt)}）` : note.date}
-                    </div>
-                    <div className="mt-1 text-xs text-[#91A6B0]">
-                      {[note.store_name, note.trainer_name].filter(Boolean).join(" · ") || "担当の記録"}
-                    </div>
-                    <p className="mt-2 text-sm leading-relaxed">{noteSummary(note.content)}</p>
-                    {comment ? <p className="mt-2 text-xs leading-relaxed text-[#64B8DB]">{comment}</p> : null}
-                  </article>
-                );
-              })}
-            </section>
+                      {sessionNotes.map((note) => {
+                        const comment = trainerComment(note.content);
+                        const dt = DateTime.fromISO(note.date, { zone: TZ });
+                        return (
+                          <article key={note.id} className="rounded-2xl bg-[#192A35] p-4">
+                            <div className="text-sm font-bold">
+                              {dt.isValid ? `${dt.toFormat("M/d")}（${dowLabel(dt)}）` : note.date}
+                            </div>
+                            <div className="mt-1 text-xs text-[#91A6B0]">
+                              {[note.store_name, note.trainer_name].filter(Boolean).join(" · ") || "担当の記録"}
+                            </div>
+                            <p className="mt-2 text-sm leading-relaxed">{noteSummary(note.content)}</p>
+                            {comment ? <p className="mt-2 text-xs leading-relaxed text-[#64B8DB]">{comment}</p> : null}
+                          </article>
+                        );
+                      })}
+                    </section>
+                  ),
+                },
+                {
+                  id: "growth",
+                  label: "種目別の成長",
+                  content: (
+                    <section className="rounded-2xl bg-[#192A35] p-4">
+                      <p className="text-[11px] leading-relaxed text-[#91A6B0]">
+                        {weightProgress?.yearMonthLabel ? `${weightProgress.yearMonthLabel}を基準に、カルテの重量だけを比べています。` : "カルテの重量だけを比べています。"}
+                      </p>
+                      {weightProgressLoading ? <p className="mt-3 text-sm text-[#91A6B0]">集計しています</p> : null}
+                      {weightProgressError ? <p className="mt-3 text-sm text-[#E7C76B]">{weightProgressError}</p> : null}
+                      {!weightProgressLoading && (weightProgress?.rows.length ?? 0) === 0 ? (
+                        <p className="mt-3 text-sm text-[#91A6B0]">まだ重量記録のある種目がありません。</p>
+                      ) : null}
+                      <div className="mt-3 space-y-2">
+                        {(weightProgress?.rows ?? []).map((row) => {
+                          const open = selectedExercise === row.exercise;
+                          const points = [
+                            { label: "初回", value: row.firstMax },
+                            ...(row.prevMonthMax != null ? [{ label: "先月", value: row.prevMonthMax }] : []),
+                            ...(row.hasCurrentMonth !== false ? [{ label: "今月", value: row.monthMax }] : []),
+                          ];
+                          return (
+                            <div key={row.exercise} className="rounded-xl bg-[#223742]">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedExercise(open ? null : row.exercise)}
+                                className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left"
+                              >
+                                <span className="min-w-0 break-words text-sm font-semibold">{row.exercise}</span>
+                                <span className="shrink-0 text-sm font-bold text-[#48E5B5]" style={{ fontFamily: "Inter, sans-serif" }}>
+                                  {row.hasCurrentMonth === false ? "今月未実施" : formatKg(row.monthMax)}
+                                </span>
+                              </button>
+                              {open ? (
+                                <div className="border-t border-[#30454E] px-3 pb-3">
+                                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                                    <Mini label="初回" value={`${formatKg(row.firstMax)} ${row.firstDate}`} />
+                                    <Mini label="先月" value={row.prevMonthMax != null ? formatKg(row.prevMonthMax) : "—"} />
+                                    <Mini label="今月" value={row.hasCurrentMonth === false ? "—" : formatKg(row.monthMax)} />
+                                    <Mini label="初回から" value={`${row.vsFirst > 0 ? "+" : ""}${formatKg(row.vsFirst)} / ${row.growthPct > 0 ? "+" : ""}${row.growthPct}%`} />
+                                  </div>
+                                  <Sparkline points={points} />
+                                </div>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ),
+                },
+              ]}
+            />
           </div>
         ) : null}
 
@@ -1012,6 +1030,75 @@ export function MemberLabPage({
           {navItem("me", "マイ情報", User)}
         </div>
       </nav>
+    </div>
+  );
+}
+
+function KarteSwipePager({
+  pages,
+}: {
+  pages: Array<{ id: string; label: string; content: ReactNode }>;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+
+  const sync = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const w = el.clientWidth;
+    if (w <= 0) return;
+    setIndex(Math.max(0, Math.min(pages.length - 1, Math.round(el.scrollLeft / w))));
+  }, [pages.length]);
+
+  const goTo = (i: number) => {
+    const el = scroller.current;
+    if (!el) return;
+    el.scrollTo({ left: i * el.clientWidth, behavior: "smooth" });
+    setIndex(i);
+  };
+
+  return (
+    <div className="mt-4 flex min-h-0 flex-1 flex-col">
+      <div className="mx-4 flex rounded-xl bg-[#192A35] p-1">
+        {pages.map((page, i) => (
+          <button
+            key={page.id}
+            type="button"
+            onClick={() => goTo(i)}
+            className={`min-h-10 flex-1 rounded-lg px-2 text-xs font-semibold ${
+              i === index ? "bg-[#48E5B5] text-[#0E1922]" : "text-[#91A6B0]"
+            }`}
+          >
+            {page.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 px-4 text-[11px] text-[#91A6B0]">
+        {index === 0 ? "右にスライドすると種目別の成長が見られます。" : "左にスライドするとトレーニング履歴に戻ります。"}
+      </p>
+      <div className="mt-2 flex justify-center gap-1.5">
+        {pages.map((page, i) => (
+          <button
+            key={page.id}
+            type="button"
+            aria-label={page.label}
+            onClick={() => goTo(i)}
+            className={`h-1.5 rounded-full transition-all ${i === index ? "w-5 bg-[#48E5B5]" : "w-1.5 bg-[#30454E]"}`}
+          />
+        ))}
+      </div>
+      <div
+        ref={scroller}
+        onScroll={sync}
+        onTouchEnd={sync}
+        className="mt-3 flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {pages.map((page) => (
+          <div key={page.id} className="h-full min-w-0 flex-[0_0_100%] snap-start overflow-y-auto px-4 pb-28">
+            {page.content}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
