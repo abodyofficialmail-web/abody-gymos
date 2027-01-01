@@ -17,8 +17,8 @@ import { useEffect, useMemo, useState } from "react";
 const TZ = "Asia/Tokyo";
 const PART_LABEL: Record<string, string> = { 腹筋: "腹部・体幹" };
 const BODY_TABS = [
-  ["parts", "部位分析"],
   ["photos", "身体の変化"],
+  ["parts", "部位分析"],
   ["metrics", "体重・栄養"],
   ["report", "レポート"],
 ] as const;
@@ -101,7 +101,7 @@ export function BodyAnalysisPanel({
   onOpenSettings: () => void;
   onGoalPhotos: () => void;
 }) {
-  const [section, setSection] = useState<BodyTab>("parts");
+  const [section, setSection] = useState<BodyTab>("photos");
 
   return (
     <div className="space-y-4 px-4 pt-5">
@@ -346,12 +346,18 @@ function PhotosSection({
     }
   }
 
+  const goalUrl = goalPhotos?.[0]?.url ?? null;
+
   return (
     <section className="space-y-3">
       <div className="rounded-2xl bg-[#192A35] p-4">
         <div className="text-[11px] font-semibold tracking-[0.14em] text-[#48E5B5]">BODY TRANSFORMATION</div>
         <h2 className="mt-1 text-lg font-bold">努力を、カタチに。</h2>
-        <p className="mt-1 text-sm text-[#91A6B0]">写真で振り返る自分の変化</p>
+        <p className="mt-1 text-sm text-[#91A6B0]">いまの身体と、目標の身体を並べて比べられます。</p>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <PhotoCard label="NOW" set={latest} onPick={(file) => void upload("front", file)} />
+          <GoalPhotoCard url={goalUrl} onOpen={onGoalPhotos} />
+        </div>
         <label className="mt-3 block text-xs text-[#91A6B0]">
           撮影日
           <input
@@ -361,7 +367,8 @@ function PhotosSection({
             className="mt-1 w-full rounded-xl border border-[#30454E] bg-[#0E1922] px-3 py-2 text-sm text-white"
           />
         </label>
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <p className="mt-4 text-xs font-semibold text-[#91A6B0]">これまでの変化</p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
           <PhotoCard label="BEFORE" set={oldest} onPick={(file) => void upload("front", file)} />
           <PhotoCard label="NOW" set={latest} onPick={(file) => void upload("front", file)} />
         </div>
@@ -420,22 +427,6 @@ function PhotosSection({
       </div>
 
       <div className="rounded-2xl bg-[#192A35] p-4">
-        <div className="text-[11px] font-semibold tracking-[0.14em] text-[#E7C76B]">MY IDEAL BODY</div>
-        <h2 className="mt-1 text-lg font-bold">理想の身体</h2>
-        {goalPhotos && goalPhotos[0] ? (
-          <button type="button" onClick={onGoalPhotos} className="mt-3 block w-full overflow-hidden rounded-xl bg-[#223742]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={goalPhotos[0].url} alt="目標写真" className="aspect-[3/4] w-full object-cover" />
-          </button>
-        ) : (
-          <div className="mt-3 flex aspect-[3/4] items-center justify-center rounded-xl bg-[#223742] text-sm text-[#91A6B0]">
-            目標写真はまだありません
-          </div>
-        )}
-        <p className="mt-2 text-xs text-[#91A6B0]">なりたい自分をイメージしよう。</p>
-      </div>
-
-      <div className="rounded-2xl bg-[#192A35] p-4">
         <h2 className="text-sm font-semibold">これまでの写真</h2>
         {!sets || sets.length === 0 ? <p className="mt-2 text-sm text-[#91A6B0]">まだ写真がありません。</p> : null}
         <div className="mt-3 space-y-2">
@@ -453,6 +444,23 @@ function PhotosSection({
         </div>
       </div>
     </section>
+  );
+}
+
+function GoalPhotoCard({ url, onOpen }: { url: string | null; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} className="overflow-hidden rounded-xl bg-[#223742] text-left">
+      <div className="px-2 py-1.5 text-[11px] font-semibold tracking-wide text-[#E7C76B]">GOAL</div>
+      <div className="aspect-[3/4] bg-[#0E1922]">
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt="目標写真" className="h-full w-full object-cover" />
+        ) : (
+          <div className="flex h-full items-center justify-center px-2 text-center text-xs text-[#91A6B0]">目標写真はまだありません</div>
+        )}
+      </div>
+      <div className="px-2 py-1.5 text-[11px] text-[#91A6B0]">{url ? "目標の身体" : "未登録"}</div>
+    </button>
   );
 }
 
