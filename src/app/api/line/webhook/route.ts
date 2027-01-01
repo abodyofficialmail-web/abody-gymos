@@ -44,6 +44,7 @@ import {
   TRAINER_LINE_DEMO_NAME,
 } from "@/lib/trainerLineLink";
 import { saveInboundLineChat } from "@/lib/lineChatLog";
+import { loadLineCopyTemplate, TRIAL_BOOKING_MENU_COPY_KEY } from "@/lib/museLineCopy";
 
 export const runtime = "nodejs";
 
@@ -523,7 +524,9 @@ export async function POST(request: Request) {
         }
         if (isTrialBookingMenuTap(text) || postback === "trial-book") {
           const guestName = await lineDisplayName(detected.token, userId);
-          const messages = trialBookingMenuMessages(surveyCtx, guestName);
+          // Museチャットで変更した文面があれば使う。読めなければデフォルトで必ず返信する。
+          const copy = await loadLineCopyTemplate(supabase as never, TRIAL_BOOKING_MENU_COPY_KEY);
+          const messages = trialBookingMenuMessages(surveyCtx, guestName, copy?.body);
           if (messages.length) await replyLineMessages(detected.token, replyToken, messages);
           continue;
         }

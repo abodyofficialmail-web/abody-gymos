@@ -1,0 +1,79 @@
+/**
+ * Museチャットから変更できるLINE文面テンプレート。
+ * DB（muse_line_copy_settings）に保存があればそれを使い、無ければデフォルトを使う。
+ * プレースホルダ: {name}=お客様名（さん無し） {store}=「新宿店」等（不明時は空）
+ * {host}=担当トレーナー名 {campaign}=キャンペーン期間中だけ入る一文（期間外は空）
+ */
+export const TRIAL_BOOKING_MENU_COPY_KEY = "trial_booking_menu_text";
+export const LINE_COPY_MAX_LENGTH = 2000;
+
+/** 新春キャンペーン訴求を出す期限（2027-01-24 23:59 JST）。 */
+export const TRIAL_CAMPAIGN_TEXT_END = new Date("2027-01-24T23:59:59+09:00");
+export const TRIAL_CAMPAIGN_TEXT =
+  "1月24日までは新春キャンペーンで、初月500円・入会金無料です（各店舗先着10名）。";
+
+export const DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE = `{name}さん、無料体験をご希望いただきありがとうございます😊
+Abody{store}の{host}です！
+
+{campaign}
+
+下記のボタンから、ご希望の日時を第3希望までお選びください。
+運動が久しぶりの方や、トレーニングが初めての方でも大丈夫です🔥
+
+ご不明点があれば、こちらのLINEでお気軽にどうぞ！`;
+
+export type LineCopyVars = {
+  name: string;
+  storeName: string;
+  host: string;
+  now?: Date;
+};
+
+export function renderLineCopyTemplate(template: string, vars: LineCopyVars): string {
+  const now = vars.now ?? new Date();
+  const campaign = now.getTime() <= TRIAL_CAMPAIGN_TEXT_END.getTime() ? TRIAL_CAMPAIGN_TEXT : "";
+  const store = vars.storeName.trim() ? `${vars.storeName.trim()}店` : "";
+  const rendered = template
+    .replaceAll("{name}", vars.name)
+    .replaceAll("{store}", store)
+    .replaceAll("{host}", vars.host)
+    .replaceAll("{campaign}", campaign);
+  // {campaign} が空になったときの余分な空行を整理する
+  return rendered.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export function validateLineCopyBody(body: unknown): { ok: true; body: string } | { ok: false; error: string } {
+  if (typeof body !== "string" || !body.trim()) return { ok: false, error: "body が空です。" };
+  if (body.length > LINE_COPY_MAX_LENGTH) {
+    return { ok: false, error: `body は${LINE_COPY_MAX_LENGTH}文字以内にしてください。` };
+  }
+  return { ok: true, body };
+}
+
+type CopyQueryClient = {
+  from: (table: string) => {
+    select: (cols: string) => {
+      eq: (col: string, val: string) => {
+        maybeSingle: () => Promise<{ data: { body?: string; updated_at?: string } | null; error: unknown }>;
+      };
+    };
+  };
+};
+
+/** DBの文面を読む。テーブル/行が無い・失敗時は null（デフォルトにフォールバック）。 */
+export async function loadLineCopyTemplate(
+  supabase: CopyQueryClient,
+  key: string,
+): Promise<{ body: string; updatedAt: string | null } | null> {
+  try {
+    const { data, error } = await supabase
+      .from("muse_line_copy_settings")
+      .select("body, updated_at")
+      .eq("key", key)
+      .maybeSingle();
+    if (error || !data?.body?.trim()) return null;
+    return { body: data.body, updatedAt: data.updated_at ?? null };
+  } catch {
+    return null;
+  }
+}
