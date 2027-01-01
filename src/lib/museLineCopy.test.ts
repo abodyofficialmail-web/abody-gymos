@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE,
   loadLineCopyTemplate,
+  loadLineCopyTemplateWithDiagnostics,
   renderLineCopyTemplate,
   validateLineCopyBody,
 } from "./museLineCopy";
@@ -37,18 +38,55 @@ describe("LINE文面テンプレート", () => {
     assert.equal(validateLineCopyBody("こんにちは").ok, true);
   });
 
-  it("DB読み取り失敗時はnullでデフォルトにフォールバックできる", async () => {
+  it("DB読み取り失敗時はnullでデフォルトにフォールバックでき、診断にエラーが残る", async () => {
     const broken = {
       from: () => ({
-        select: () => ({
-          eq: () => ({
-            maybeSingle: async () => {
-              throw new Error("no table");
-            },
-          }),
-        }),
+        select: async () => {
+          throw new Error("no table");
+        },
       }),
     };
     assert.equal(await loadLineCopyTemplate(broken as never, "trial_booking_menu_text"), null);
+    const diag = await loadLineCopyTemplateWithDiagnostics(broken as never, "trial_booking_menu_text");
+    assert.equal(diag.template, null);
+    assert.match(diag.dbError ?? "", /no table/);
+  });
+
+  it("保存済み行をkey一致で読み、他keyの行は無視する", async () => {
+    const client = {
+      from: () => ({
+        select: async () => ({
+          data: [
+            { key: "other", body: "別文面", updated_at: "2027-01-01T00:00:00Z" },
+            { key: "trial_booking_menu_text", body: "保存した文面", updated_at: "2027-01-01T06:00:00Z" },
+          ],
+          error: null,
+        }),
+      }),
+    };
+    const diag = await loadLineCopyTemplateWithDiagnostics(client as never, "trial_booking_menu_text");
+    assert.equal(diag.template?.body, "保存した文面");
+    assert.equal(diag.template?.updatedAt, "2027-01-01T06:00:00Z");
+    assert.equal(diag.dbError, null);
+    assert.equal(diag.rowCount, 2);
+  });
+
+  it("行が無い場合はエラーではなくrowCountで分かる", async () => {
+    const client = { from: () => ({ select: async () => ({ data: [], error: null }) }) };
+    const diag = await loadLineCopyTemplateWithDiagnostics(client as never, "trial_booking_menu_text");
+    assert.equal(diag.template, null);
+    assert.equal(diag.dbError, null);
+    assert.equal(diag.rowCount, 0);
+  });
+
+  it("PostgRESTエラーオブジェクトのcode/messageを診断に残す", async () => {
+    const client = {
+      from: () => ({
+        select: async () => ({ data: null, error: { code: "42P01", message: "relation does not exist" } }),
+      }),
+    };
+    const diag = await loadLineCopyTemplateWithDiagnostics(client as never, "trial_booking_menu_text");
+    assert.match(diag.dbError ?? "", /42P01/);
+    assert.match(diag.dbError ?? "", /relation does not exist/);
   });
 });
