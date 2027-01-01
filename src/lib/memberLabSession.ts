@@ -58,8 +58,7 @@ export const shouldUseLabChrome = cache(async (): Promise<boolean> => {
   const path = headers().get("x-abody-path") ?? "";
   if (path && !isLabSurface(path)) return false;
   if (headers().get("x-abody-lab-query") === "1") return true;
-  if (hasLabHintCookie()) return true;
-  if (!getMemberIdFromCookie()) return false;
+  if (!getMemberIdFromCookie()) return true;
   const session = await resolveMemberLabSession();
   return session.lab;
 });

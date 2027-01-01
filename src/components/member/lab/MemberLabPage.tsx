@@ -982,7 +982,7 @@ export function MemberLabPage({
               </button>
             </div>
             <p className="text-[11px] leading-relaxed text-[#91A6B0]">
-              この画面は SAK004 だけのテストです。予約の確認と変更は、予約管理から行います。
+              予約の確認と変更は、予約管理から行います。
             </p>
           </div>
         ) : null}
