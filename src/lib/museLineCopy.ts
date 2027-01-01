@@ -50,30 +50,56 @@ export function validateLineCopyBody(body: unknown): { ok: true; body: string } 
   return { ok: true, body };
 }
 
+type CopyRow = { key?: string; body?: string; updated_at?: string };
 type CopyQueryClient = {
   from: (table: string) => {
-    select: (cols: string) => {
-      eq: (col: string, val: string) => {
-        maybeSingle: () => Promise<{ data: { body?: string; updated_at?: string } | null; error: unknown }>;
-      };
-    };
+    select: (cols: string) => Promise<{ data: CopyRow[] | null; error: unknown }>;
   };
 };
+
+export type LineCopyLoadResult = {
+  template: { body: string; updatedAt: string | null } | null;
+  /** DBエラー時のメッセージ（診断用。秘密情報は含まない）。行が無いだけの場合は null。 */
+  dbError: string | null;
+  /** テーブル内の行数（診断用）。取得失敗時は null。 */
+  rowCount: number | null;
+};
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object") {
+    const e = error as { message?: unknown; code?: unknown; details?: unknown; hint?: unknown };
+    return [e.code, e.message, e.details, e.hint].filter((v) => typeof v === "string" && v).join(" / ") || "unknown db error";
+  }
+  return String(error);
+}
+
+/**
+ * DBの文面を読む（診断情報付き）。
+ * `key` カラムへの eq フィルタ＋maybeSingle 経由だと本番で保存済み行が読めなかったため、
+ * 全行（文面設定は数件）を取得してJS側でkey一致を探す方式にする。
+ */
+export async function loadLineCopyTemplateWithDiagnostics(
+  supabase: CopyQueryClient,
+  key: string,
+): Promise<LineCopyLoadResult> {
+  try {
+    const { data, error } = await supabase.from("muse_line_copy_settings").select("key, body, updated_at");
+    if (error) return { template: null, dbError: errorMessage(error), rowCount: null };
+    const rows = Array.isArray(data) ? data : [];
+    const row = rows.find((r) => r?.key === key);
+    if (!row?.body?.trim()) return { template: null, dbError: null, rowCount: rows.length };
+    return { template: { body: row.body, updatedAt: row.updated_at ?? null }, dbError: null, rowCount: rows.length };
+  } catch (e) {
+    return { template: null, dbError: errorMessage(e), rowCount: null };
+  }
+}
 
 /** DBの文面を読む。テーブル/行が無い・失敗時は null（デフォルトにフォールバック）。 */
 export async function loadLineCopyTemplate(
   supabase: CopyQueryClient,
   key: string,
 ): Promise<{ body: string; updatedAt: string | null } | null> {
-  try {
-    const { data, error } = await supabase
-      .from("muse_line_copy_settings")
-      .select("body, updated_at")
-      .eq("key", key)
-      .maybeSingle();
-    if (error || !data?.body?.trim()) return null;
-    return { body: data.body, updatedAt: data.updated_at ?? null };
-  } catch {
-    return null;
-  }
+  const { template } = await loadLineCopyTemplateWithDiagnostics(supabase, key);
+  return template;
 }

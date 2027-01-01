@@ -4,7 +4,7 @@ import { museJson } from "@/lib/museApi";
 import {
   DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE,
   TRIAL_BOOKING_MENU_COPY_KEY,
-  loadLineCopyTemplate,
+  loadLineCopyTemplateWithDiagnostics,
   validateLineCopyBody,
 } from "@/lib/museLineCopy";
 
@@ -25,10 +25,15 @@ export async function GET(req: Request) {
   const fallback = KNOWN_KEYS[key];
   if (!fallback) return museJson({ ok: false, error: `未知のkeyです: ${key}` }, 400);
   let saved: { body: string; updatedAt: string | null } | null = null;
+  let dbError: string | null = null;
+  let rowCount: number | null = null;
   try {
-    saved = await loadLineCopyTemplate(createSupabaseServiceClient() as never, key);
-  } catch {
-    saved = null;
+    const result = await loadLineCopyTemplateWithDiagnostics(createSupabaseServiceClient() as never, key);
+    saved = result.template;
+    dbError = result.dbError;
+    rowCount = result.rowCount;
+  } catch (e) {
+    dbError = e instanceof Error ? e.message : "unknown";
   }
   return museJson({
     ok: true,
@@ -36,6 +41,8 @@ export async function GET(req: Request) {
     body: saved?.body ?? fallback,
     is_default: !saved,
     updated_at: saved?.updatedAt ?? null,
+    db_error: dbError,
+    db_row_count: rowCount,
     default_body: fallback,
     placeholders: ["{name}", "{store}", "{host}", "{campaign}"],
   });
@@ -64,6 +71,19 @@ export async function PUT(req: Request) {
       .from("muse_line_copy_settings" as never)
       .upsert({ key, body: validated.body, updated_at: new Date().toISOString() } as never, { onConflict: "key" });
     if (error) throw error;
+    // 保存直後に読み戻して、GET/webhookと同じ経路で読めることを確認する
+    const readback = await loadLineCopyTemplateWithDiagnostics(supabase as never, key);
+    if (readback.template?.body !== validated.body) {
+      return museJson(
+        {
+          ok: false,
+          error: "保存後に読み戻せませんでした。",
+          db_error: readback.dbError,
+          db_row_count: readback.rowCount,
+        },
+        500,
+      );
+    }
   } catch (e) {
     return museJson(
       { ok: false, error: `保存できませんでした（テーブル未作成の可能性）: ${e instanceof Error ? e.message : "unknown"}` },
