@@ -1,6 +1,4 @@
-/** 会員マイページの新しい画面を出す会員。ここ以外には出さない。 */
-export const MEMBER_LAB_PREVIEW_CODE = "SAK004";
-
+/** 食事パーソナル専用アカウント以外の会員に、新しいマイページを出す。 */
 export function normalizeMemberCode(memberCode: string | null | undefined): string {
   return String(memberCode ?? "")
     .trim()
@@ -10,5 +8,7 @@ export function normalizeMemberCode(memberCode: string | null | undefined): stri
 }
 
 export function isMemberLabPreview(memberCode: string | null | undefined): boolean {
-  return normalizeMemberCode(memberCode) === MEMBER_LAB_PREVIEW_CODE;
+  const code = normalizeMemberCode(memberCode);
+  if (!code) return false;
+  return !/^MPS\d{3}$/u.test(code);
 }
