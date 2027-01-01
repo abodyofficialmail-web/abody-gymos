@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import type { TrialLineChannelKey } from "./lineTrialChannel";
 import { trialLineHostName } from "./trialBookingConfirm";
+import { DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE, renderLineCopyTemplate } from "./museLineCopy";
 
 export type TrialGender = "m" | "f";
 export type TrialExp = "0" | "1" | "2";
@@ -538,16 +539,14 @@ export function isTrialBookingMenuTap(text: string): boolean {
   return normalized.startsWith("初回の無料体験希望ですね");
 }
 
-export function trialBookingMenuText(guestName: string, storeName = ""): string {
+export function trialBookingMenuText(
+  guestName: string,
+  storeName = "",
+  now: Date = new Date(),
+  template: string = DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE,
+): string {
   const name = guestName.replace(/[\r\n]/g, "").trim().replace(/さん$/, "") || "お客";
-  return `${name}さん無料体験をご希望いただきありがとうございます😊
-Abodyの${trialLineHostName(storeName)}です！
-
-下記の予約フォームより、ご希望の日時と体験内容をお選びください！
-
-運動が久しぶりの方や、トレーニングが初めての方でも大丈夫です🔥
-
-ご不明点やご相談がございましたら、お気軽にこちらのLINEにてご連絡くださいませ！`;
+  return renderLineCopyTemplate(template, { name, storeName, host: trialLineHostName(storeName), now });
 }
 
 export function trialBookingFormCard(storeName: string, url: string): LineOutbound {
@@ -562,7 +561,6 @@ export function trialBookingFormCard(storeName: string, url: string): LineOutbou
         layout: "vertical",
         contents: [
           { type: "text", text: title, weight: "bold", size: "md", wrap: true },
-          { type: "text", text: "ご都合の良い日時を第3希望までお選びください😊", size: "sm", wrap: true, margin: "md" },
           { type: "text", text: "スケジュールを確認し、ご案内させていただきます！", size: "sm", wrap: true, margin: "md" },
           {
             type: "button",
@@ -576,10 +574,17 @@ export function trialBookingFormCard(storeName: string, url: string): LineOutbou
   };
 }
 
-export function trialBookingMenuMessages(ctx: SurveyLinkContext, guestName = ""): LineOutbound[] {
+export function trialBookingMenuMessages(
+  ctx: SurveyLinkContext,
+  guestName = "",
+  template?: string,
+): LineOutbound[] {
   const url = trialBookingUrl({ step: "done", concerns: [], triggers: [], when: "try" }, ctx);
   if (!url) return [];
-  return [textMessage(trialBookingMenuText(guestName, ctx.storeName)), trialBookingFormCard(ctx.storeName, url)];
+  const text = template
+    ? trialBookingMenuText(guestName, ctx.storeName, new Date(), template)
+    : trialBookingMenuText(guestName, ctx.storeName);
+  return [textMessage(text), trialBookingFormCard(ctx.storeName, url)];
 }
 
 function completionMessages(state: TrialSurveyState, ctx: SurveyLinkContext): LineOutbound[] {
