@@ -25,9 +25,10 @@ function formatTicketExpiryNote(note: string): string | null {
   return parts.map((p) => `${p[1]}枚は${Number(p[3])}/${Number(p[4])}まで`).join("、");
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const memberId = getMemberIdFromCookie();
+    const includeOnShift = new URL(request.url).searchParams.get("on_shift") !== "0";
     if (!memberId) return json({ error: "未ログイン" }, 401);
 
     const supabase = createSupabaseServiceClient();
@@ -53,27 +54,58 @@ export async function GET() {
     const rangeStart = now.minus({ months: 6 }).startOf("month");
     const rangeEnd = now.plus({ months: 3 }).startOf("month");
 
-    let ticketKoma = 0;
-    let remainingBookable: number | null = null;
-    try {
-      const ctx = await loadMemberBookingRuleContext(supabase, { memberId, nowIso });
-      const snap = snapshotFromContext(ctx, nowIso);
-      ticketKoma = snap.ticketKoma;
-      remainingBookable = remainingBookableKoma(snap);
-    } catch (e) {
-      console.error("lab schedule remaining bookable failed", e);
-    }
-    const ticketRow = await (supabase as any).from("members").select("bonus_ticket_koma").eq("id", memberId).maybeSingle();
+    const loadReservations = async () => {
+      let resQuery = await (supabase as any)
+        .from("reservations")
+        .select("id, start_at, end_at, session_type, trainer_id, store_id, status, reschedule_count")
+        .eq("member_id", memberId)
+        .gte("start_at", rangeStart.toUTC().toISO())
+        .lt("start_at", rangeEnd.toUTC().toISO())
+        .order("start_at", { ascending: true });
+      if (resQuery.error && /reschedule_count/i.test(String(resQuery.error.message ?? ""))) {
+        resQuery = await (supabase as any)
+          .from("reservations")
+          .select("id, start_at, end_at, session_type, trainer_id, store_id, status")
+          .eq("member_id", memberId)
+          .gte("start_at", rangeStart.toUTC().toISO())
+          .lt("start_at", rangeEnd.toUTC().toISO())
+          .order("start_at", { ascending: true });
+      }
+      return resQuery;
+    };
+
+    const [bookingSnap, ticketRow, ledger, resQuery, notesRes, pass] = await Promise.all([
+      loadMemberBookingRuleContext(supabase, { memberId, nowIso })
+        .then((ctx) => snapshotFromContext(ctx, nowIso))
+        .catch((e) => {
+          console.error("lab schedule remaining bookable failed", e);
+          return null;
+        }),
+      (supabase as any).from("members").select("bonus_ticket_koma").eq("id", memberId).maybeSingle(),
+      (supabase as any)
+        .from("member_ticket_ledger")
+        .select("note, created_at")
+        .eq("member_id", memberId)
+        .order("created_at", { ascending: false })
+        .limit(8),
+      loadReservations(),
+      (supabase as any)
+        .from("client_notes")
+        .select("date, content, note_kind")
+        .eq("member_id", memberId)
+        .gte("date", rangeStart.toISODate())
+        .lt("date", rangeEnd.toISODate()),
+      includeOnShift
+        ? fetchTrainerVisibilityPassForMemberId(supabase, memberId, String(member.email ?? ""))
+        : Promise.resolve({ active: false }),
+    ]);
+
+    let ticketKoma = bookingSnap ? bookingSnap.ticketKoma : 0;
+    const remainingBookable = bookingSnap ? remainingBookableKoma(bookingSnap) : null;
     if (!ticketRow.error) {
       ticketKoma = Math.max(0, Number(ticketRow.data?.bonus_ticket_koma ?? 0) || 0);
     }
     let ticketExpiryText: string | null = null;
-    const ledger = await (supabase as any)
-      .from("member_ticket_ledger")
-      .select("note, created_at")
-      .eq("member_id", memberId)
-      .order("created_at", { ascending: false })
-      .limit(8);
     if (!ledger.error) {
       const note = ((ledger.data ?? []) as { note?: string | null }[])
         .map((row) => String(row.note ?? ""))
@@ -81,22 +113,6 @@ export async function GET() {
       ticketExpiryText = formatTicketExpiryNote(note ?? "");
     }
 
-    let resQuery = await (supabase as any)
-      .from("reservations")
-      .select("id, start_at, end_at, session_type, trainer_id, store_id, status, reschedule_count")
-      .eq("member_id", memberId)
-      .gte("start_at", rangeStart.toUTC().toISO())
-      .lt("start_at", rangeEnd.toUTC().toISO())
-      .order("start_at", { ascending: true });
-    if (resQuery.error && /reschedule_count/i.test(String(resQuery.error.message ?? ""))) {
-      resQuery = await (supabase as any)
-        .from("reservations")
-        .select("id, start_at, end_at, session_type, trainer_id, store_id, status")
-        .eq("member_id", memberId)
-        .gte("start_at", rangeStart.toUTC().toISO())
-        .lt("start_at", rangeEnd.toUTC().toISO())
-        .order("start_at", { ascending: true });
-    }
     if (resQuery.error) return json({ error: "予約の取得に失敗しました" }, 500);
 
     const rows = (resQuery.data ?? []) as Array<{
@@ -111,19 +127,13 @@ export async function GET() {
     }>;
     const storeIds = Array.from(new Set(rows.map((row) => row.store_id).filter(Boolean)));
     const trainerIds = Array.from(new Set(rows.map((row) => row.trainer_id).filter(Boolean)));
-    const [storesRes, trainersRes, notesRes] = await Promise.all([
+    const [storesRes, trainersRes] = await Promise.all([
       storeIds.length
         ? (supabase as any).from("stores").select("id, name").in("id", storeIds)
         : Promise.resolve({ data: [], error: null }),
       trainerIds.length
         ? (supabase as any).from("trainers").select("id, display_name").in("id", trainerIds)
         : Promise.resolve({ data: [], error: null }),
-      (supabase as any)
-        .from("client_notes")
-        .select("date, content, note_kind")
-        .eq("member_id", memberId)
-        .gte("date", rangeStart.toISODate())
-        .lt("date", rangeEnd.toISODate()),
     ]);
     if (storesRes.error || trainersRes.error) return json({ error: "予約の店舗を取得できませんでした" }, 500);
 
@@ -162,8 +172,7 @@ export async function GET() {
     });
 
     let onShiftNames = rows.map(() => "");
-    const pass = await fetchTrainerVisibilityPassForMemberId(supabase, memberId, String(member.email ?? ""));
-    if (pass.active && rows.length > 0) {
+    if (includeOnShift && pass.active && rows.length > 0) {
       try {
         onShiftNames = await fetchOnShiftTrainerNamesBySlots(
           supabase,
