@@ -138,14 +138,99 @@ async function loadShiftsForStoreDate(supabase: any, storeId: string, ymd: strin
 async function loadBreaksByShiftId(supabase: any, shiftIds: string[]): Promise<Map<string, Array<{ start_time: string; end_time: string }>>> {
   const map = new Map<string, Array<{ start_time: string; end_time: string }>>();
   if (shiftIds.length === 0) return map;
-  const { data, error } = await supabase.from("trainer_shift_breaks").select("shift_id, start_time, end_time").in("shift_id", shiftIds);
-  if (error) return map;
-  for (const b of data ?? []) {
-    const id = String((b as any).shift_id ?? "");
-    if (!id) continue;
-    const arr = map.get(id) ?? [];
-    arr.push({ start_time: String((b as any).start_time ?? ""), end_time: String((b as any).end_time ?? "") });
-    map.set(id, arr);
+  const chunkSize = 200;
+  for (let i = 0; i < shiftIds.length; i += chunkSize) {
+    const chunk = shiftIds.slice(i, i + chunkSize);
+    const { data, error } = await supabase.from("trainer_shift_breaks").select("shift_id, start_time, end_time").in("shift_id", chunk);
+    if (error) return map;
+    for (const b of data ?? []) {
+      const id = String((b as any).shift_id ?? "");
+      if (!id) continue;
+      const arr = map.get(id) ?? [];
+      arr.push({ start_time: String((b as any).start_time ?? ""), end_time: String((b as any).end_time ?? "") });
+      map.set(id, arr);
+    }
+  }
+  return map;
+}
+
+async function loadShiftRowsPaged(
+  supabase: any,
+  storeIds: string[],
+  fromYmd: string,
+  toYmd: string,
+  dateColumn: "shift_date" | "date",
+  select: string
+): Promise<{ error: { message?: string } | null; rows: any[] }> {
+  const rows: any[] = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from("trainer_shifts")
+      .select(select)
+      .in("store_id", storeIds)
+      .gte(dateColumn, fromYmd)
+      .lte(dateColumn, toYmd)
+      .neq("status", "draft")
+      .range(from, from + pageSize - 1);
+    if (error) return { error, rows: [] };
+    rows.push(...(data ?? []));
+    if (!data || data.length < pageSize) break;
+  }
+  return { error: null, rows };
+}
+
+async function loadShiftsForStoreDateRange(
+  supabase: any,
+  storeIds: string[],
+  fromYmd: string,
+  toYmd: string
+): Promise<Map<string, ShiftForOnShift[]>> {
+  const map = new Map<string, ShiftForOnShift[]>();
+  if (storeIds.length === 0 || !fromYmd || !toYmd) return map;
+
+  const mapRow = (row: any, ymd: string): ShiftForOnShift => ({
+    id: String(row.id),
+    trainer_id: String(row.trainer_id),
+    start_local: String(row.start_local ?? row.start_time ?? ""),
+    end_local: String(row.end_local ?? row.end_time ?? ""),
+    is_break: row.is_break ?? null,
+  });
+
+  let dateColumn: "shift_date" | "date" = "shift_date";
+  let loaded = await loadShiftRowsPaged(
+    supabase,
+    storeIds,
+    fromYmd,
+    toYmd,
+    "shift_date",
+    "id, trainer_id, store_id, shift_date, start_local, end_local, status, is_break"
+  );
+  if (loaded.error || loaded.rows.length === 0) {
+    const legacy = await loadShiftRowsPaged(
+      supabase,
+      storeIds,
+      fromYmd,
+      toYmd,
+      "date",
+      "id, trainer_id, store_id, date, start_time, end_time, status, is_break"
+    );
+    if (!legacy.error) {
+      loaded = legacy;
+      dateColumn = "date";
+    } else if (loaded.error) {
+      return map;
+    }
+  }
+
+  for (const row of loaded.rows) {
+    const storeId = String(row.store_id ?? "");
+    const ymd = String(row[dateColumn] ?? "").slice(0, 10);
+    if (!storeId || !ymd) continue;
+    const key = `${storeId}|${ymd}`;
+    const list = map.get(key) ?? [];
+    list.push(mapRow(row, ymd));
+    map.set(key, list);
   }
   return map;
 }
@@ -264,18 +349,22 @@ export async function fetchOnShiftTrainerNamesBySlots(
     };
   });
 
-  const shiftsByDay = new Map<DayKey, ShiftForOnShift[]>();
+  const days = Array.from(byDay.values());
+  const fromYmd = days.map((day) => day.ymd).sort()[0] ?? "";
+  const toYmd = days.map((day) => day.ymd).sort().at(-1) ?? "";
+  const shiftsByDay = await loadShiftsForStoreDateRange(supabase, storeIds, fromYmd, toYmd);
+  const allShiftIds = Array.from(shiftsByDay.values()).flatMap((shifts) => shifts.map((shift) => shift.id));
+  const breaksByShiftId = await loadBreaksByShiftId(supabase, allShiftIds);
   const breaksByDay = new Map<DayKey, Map<string, Array<{ start_time: string; end_time: string }>>>();
   const allTrainerIds = new Set<string>();
-  for (const [key, day] of byDay) {
-    const shifts = await loadShiftsForStoreDate(supabase, day.storeId, day.ymd);
-    shiftsByDay.set(key, shifts);
-    const breaks = await loadBreaksByShiftId(
-      supabase,
-      shifts.map((s) => s.id)
-    );
-    breaksByDay.set(key, breaks);
-    for (const s of shifts) if (s.trainer_id) allTrainerIds.add(s.trainer_id);
+  for (const [key, shifts] of shiftsByDay) {
+    const dayBreaks = new Map<string, Array<{ start_time: string; end_time: string }>>();
+    for (const shift of shifts) {
+      if (shift.trainer_id) allTrainerIds.add(shift.trainer_id);
+      const breaks = breaksByShiftId.get(shift.id);
+      if (breaks) dayBreaks.set(shift.id, breaks);
+    }
+    breaksByDay.set(key, dayBreaks);
   }
 
   const nameById = new Map<string, string>();

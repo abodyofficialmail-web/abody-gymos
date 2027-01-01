@@ -93,22 +93,45 @@ export function LabBookingPage() {
 
   const nowIso = useMemo(() => DateTime.now().toISO() ?? new Date().toISOString(), [data]);
 
-  async function loadSchedule() {
+  async function fetchSchedule(onShift: boolean) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
-    const res = await fetch("/api/member/lab-schedule", { cache: "no-store", signal: controller.signal }).finally(() =>
-      clearTimeout(timer)
-    );
-    if (res.status === 401) {
+    try {
+      return await fetch(`/api/member/lab-schedule${onShift ? "" : "?on_shift=0"}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function loadSchedule(isCancelled: () => boolean = () => false) {
+    const litePromise = fetchSchedule(false);
+    const fullPromise = fetchSchedule(true);
+    const first = await litePromise;
+    if (isCancelled()) return;
+    if (first.status === 401) {
       window.location.replace("/login?lab=1&next=/member/reservations");
       return;
     }
-    if (res.status === 404) {
+    if (first.status === 404) {
       window.location.replace("/member");
       return;
     }
-    const json = await readJson<ScheduleResponse>(res);
-    setData(json);
+    const lite = await readJson<ScheduleResponse>(first);
+    if (isCancelled()) return;
+    setData(lite);
+    setLoading(false);
+
+    try {
+      const fullRes = await fullPromise;
+      if (isCancelled() || fullRes.status === 401 || fullRes.status === 404) return;
+      const full = await readJson<ScheduleResponse>(fullRes);
+      if (!isCancelled()) setData(full);
+    } catch {
+      // 担当名の追記に失敗しても、予約一覧はそのまま出す
+    }
   }
 
   useEffect(() => {
@@ -131,7 +154,7 @@ export function LabBookingPage() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    loadSchedule()
+    loadSchedule(() => cancelled)
       .catch((e: unknown) => {
         if (cancelled) return;
         const aborted = e instanceof DOMException && e.name === "AbortError";
