@@ -22,7 +22,7 @@ const KNOWN_KEYS: Record<string, string> = {
 
 const PLACEHOLDERS: Record<string, string[]> = {
   [TRIAL_BOOKING_MENU_COPY_KEY]: ["{name}", "{store}", "{host}", "{campaign}"],
-  [TRIAL_GREETING_COPY_KEY]: ["{name}", "{store}", "{campaign}"],
+  [TRIAL_GREETING_COPY_KEY]: ["{name}", "{store}", "{access}", "{campaign}"],
   [TRIAL_GREETING_BOOKING_COPY_KEY]: ["{name}", "{store}", "{campaign}"],
 };
 

@@ -44,15 +44,15 @@ describe("LINE文面テンプレート", () => {
       storeName: "新宿",
       now: new Date("2027-01-24T23:59:00+09:00"),
     });
-    assert.match(during, /^友だち追加ありがとうございます。Abody新宿店です。/);
+    assert.match(during, /^和さん、友だち追加ありがとうございます😊\n通い放題パーソナルジムAbody新宿店です！/);
     assert.match(during, /初月500円・入会金無料です（各店舗先着10名）。/);
-    assert.match(during, /和さんに合った体験内容をご案内するため、よければ6つだけ教えてください。$/);
+    assert.match(during, /📍西新宿駅から徒歩4分/);
     const after = renderLineCopyTemplate(DEFAULT_TRIAL_GREETING_TEMPLATE, {
       name: "和",
       storeName: "",
       now: new Date("2027-01-25T00:00:00+09:00"),
     });
-    assert.match(after, /Abodyです。/);
+    assert.match(after, /通い放題パーソナルジムAbodyです！/);
     assert.doesNotMatch(after, /キャンペーン|\n{3,}/);
     assert.equal(
       DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE,
