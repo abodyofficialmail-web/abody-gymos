@@ -16,6 +16,7 @@ import {
   isTrialCampaignMenuTap,
   emptyTrialSurveyState,
   openingSurveyMessages,
+  restartSurveyMessages,
   trialBookingMenuMessages,
   trialCampaignDeclineText,
   trialCampaignInterestMessages,
@@ -44,7 +45,12 @@ import {
   TRAINER_LINE_DEMO_NAME,
 } from "@/lib/trainerLineLink";
 import { saveInboundLineChat } from "@/lib/lineChatLog";
-import { loadLineCopyTemplate, TRIAL_BOOKING_MENU_COPY_KEY } from "@/lib/museLineCopy";
+import {
+  loadLineCopyTemplate,
+  TRIAL_BOOKING_MENU_COPY_KEY,
+  TRIAL_GREETING_BOOKING_COPY_KEY,
+  TRIAL_GREETING_COPY_KEY,
+} from "@/lib/museLineCopy";
 
 export const runtime = "nodejs";
 
@@ -155,6 +161,18 @@ function trialSurveyContext(userId: string, channel: TrialLineChannelConfig): Su
     storeName: channel.storeName,
     channelKey: channel.key,
   };
+}
+
+/**
+ * 挨拶文・予約案内文をDBから読む（Museチャットで変更した文面）。
+ * 読めなければ undefined を返し、呼び出し側でデフォルト文面が使われる。
+ */
+async function loadTrialGreetingTemplates(supabase: SupabaseClient<Database>) {
+  const [greeting, booking] = await Promise.all([
+    loadLineCopyTemplate(supabase as never, TRIAL_GREETING_COPY_KEY),
+    loadLineCopyTemplate(supabase as never, TRIAL_GREETING_BOOKING_COPY_KEY),
+  ]);
+  return { greetingTemplate: greeting?.body, bookingTemplate: booking?.body };
 }
 
 async function loadTrialSurveyState(
@@ -449,7 +467,16 @@ export async function POST(request: Request) {
         if (event.type === "follow" && event.replyToken) {
           try {
             await saveTrialSurveyState(supabase, userId, emptyTrialSurveyState());
-            await replyLineMessages(detected.token, event.replyToken, openingSurveyMessages(trialSurveyContext(userId, trialChannel)));
+            // 表示名とDB文面が取れなくてもデフォルト挨拶で必ず送る
+            const [displayName, templates] = await Promise.all([
+              lineDisplayName(detected.token, userId),
+              loadTrialGreetingTemplates(supabase),
+            ]);
+            await replyLineMessages(
+              detected.token,
+              event.replyToken,
+              openingSurveyMessages(trialSurveyContext(userId, trialChannel), { ...templates, displayName }),
+            );
           } catch (e) {
             console.error("trial survey opening failed", e);
           }
@@ -537,7 +564,15 @@ export async function POST(request: Request) {
         } else if (text && saved?.step === "other") {
           next = applySurveyText(saved, text, surveyCtx);
         } else if (text && !saved) {
-          next = { state: emptyTrialSurveyState(), messages: openingSurveyMessages(surveyCtx) };
+          // 状態が無いままテキストが来た再開時。友だち追加の挨拶は繰り返さない。
+          const [displayName, templates] = await Promise.all([
+            lineDisplayName(detected.token, userId),
+            loadTrialGreetingTemplates(supabase),
+          ]);
+          next = {
+            state: emptyTrialSurveyState(),
+            messages: restartSurveyMessages(surveyCtx, { ...templates, displayName }),
+          };
         } else if (text && saved && saved.step !== "done") {
           next = applySurveyPostback(encodeSurveyState(saved), "show", "", surveyCtx) ?? {
             state: saved,

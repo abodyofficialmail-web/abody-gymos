@@ -1,7 +1,12 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import type { TrialLineChannelKey } from "./lineTrialChannel";
 import { trialLineHostName } from "./trialBookingConfirm";
-import { DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE, renderLineCopyTemplate } from "./museLineCopy";
+import {
+  DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE,
+  DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE,
+  DEFAULT_TRIAL_GREETING_TEMPLATE,
+  renderLineCopyTemplate,
+} from "./museLineCopy";
 
 export type TrialGender = "m" | "f";
 export type TrialExp = "0" | "1" | "2";
@@ -191,10 +196,78 @@ export function decodeSurveyState(raw: string): TrialSurveyState | null {
   return state;
 }
 
-export function openingSurveyMessages(ctx: SurveyLinkContext): LineOutbound[] {
+export type OpeningSurveyOptions = {
+  /** DB保存済みの挨拶文テンプレート（無ければデフォルト）。 */
+  greetingTemplate?: string;
+  /** DB保存済みの予約案内文テンプレート（無ければデフォルト）。 */
+  bookingTemplate?: string;
+  /** LINEプロフィールの表示名。取得できない場合は空（「あなた」にフォールバック）。 */
+  displayName?: string;
+  now?: Date;
+};
+
+function cleanDisplayName(displayName: string): string {
+  return displayName.replace(/[\r\n]/g, "").trim().replace(/さん$/, "");
+}
+
+/**
+ * 友だち追加時の挨拶文。{name} はLINE表示名で、取得できない場合は
+ * 「{name}さん」を「あなた」に置き換えて文が壊れないようにする。
+ */
+export function trialGreetingText(
+  storeName: string,
+  displayName = "",
+  now: Date = new Date(),
+  template: string = DEFAULT_TRIAL_GREETING_TEMPLATE,
+): string {
+  const name = cleanDisplayName(displayName);
+  const vars = { name: name || "あなた", storeName, host: trialLineHostName(storeName), now };
+  const source = name ? template : template.replaceAll("{name}さん", "あなた");
+  const rendered = renderLineCopyTemplate(source, vars);
+  return rendered || renderLineCopyTemplate(DEFAULT_TRIAL_GREETING_TEMPLATE, vars);
+}
+
+/** アンケートカードの後に送る予約案内文。 */
+export function trialGreetingBookingText(
+  storeName: string,
+  displayName = "",
+  now: Date = new Date(),
+  template: string = DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE,
+): string {
+  const name = cleanDisplayName(displayName);
+  const vars = { name: name || "あなた", storeName, host: trialLineHostName(storeName), now };
+  const source = name ? template : template.replaceAll("{name}さん", "あなた");
+  const rendered = renderLineCopyTemplate(source, vars);
+  return rendered || renderLineCopyTemplate(DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE, vars);
+}
+
+/**
+ * 友だち追加時の3通: 挨拶文 → アンケートカード → 予約案内文。
+ * trialBroadcastMessages は [1] のカードだけを使う。
+ */
+export function openingSurveyMessages(ctx: SurveyLinkContext, options: OpeningSurveyOptions = {}): LineOutbound[] {
+  const now = options.now ?? new Date();
   return [
-    textMessage(`友だち追加ありがとうございます。${ctx.storeName}店です。\n体験のご案内の前に、6つだけ聞かせてください。`),
+    textMessage(trialGreetingText(ctx.storeName, options.displayName ?? "", now, options.greetingTemplate)),
     questionCard(emptyTrialSurveyState(), ctx, trialBroadcastPreviewText()),
+    textMessage(trialGreetingBookingText(ctx.storeName, options.displayName ?? "", now, options.bookingTemplate)),
+  ];
+}
+
+/**
+ * 状態が無い状態でテキストが来たときのアンケート再開。
+ * 友だち追加の挨拶を繰り返さず、案内文 → カード → 予約案内文を送る。
+ */
+export function restartSurveyMessages(ctx: SurveyLinkContext, options: OpeningSurveyOptions = {}): LineOutbound[] {
+  const now = options.now ?? new Date();
+  const name = cleanDisplayName(options.displayName ?? "");
+  const intro = name
+    ? `${name}さんに合った体験内容をご案内するため、よければ6つだけ教えてください。`
+    : "あなたに合った体験内容をご案内するため、よければ6つだけ教えてください。";
+  return [
+    textMessage(intro),
+    questionCard(emptyTrialSurveyState(), ctx, trialBroadcastPreviewText()),
+    textMessage(trialGreetingBookingText(ctx.storeName, options.displayName ?? "", now, options.bookingTemplate)),
   ];
 }
 

@@ -5,6 +5,8 @@
  * {host}=担当トレーナー名 {campaign}=キャンペーン期間中だけ入る一文（期間外は空）
  */
 export const TRIAL_BOOKING_MENU_COPY_KEY = "trial_booking_menu_text";
+export const TRIAL_GREETING_COPY_KEY = "trial_greeting_text";
+export const TRIAL_GREETING_BOOKING_COPY_KEY = "trial_greeting_booking_text";
 export const LINE_COPY_MAX_LENGTH = 2000;
 
 /** 新春キャンペーン訴求を出す期限（2027-01-24 23:59 JST）。 */
@@ -22,10 +24,21 @@ Abody{store}の{host}です！
 
 ご不明点があれば、こちらのLINEでお気軽にどうぞ！`;
 
+/** 体験用LINEの友だち追加時挨拶（1通目）。{name} はLINE表示名。 */
+export const DEFAULT_TRIAL_GREETING_TEMPLATE = `友だち追加ありがとうございます。Abody{store}です。
+
+{campaign}
+
+{name}さんに合った体験内容をご案内するため、よければ6つだけ教えてください。`;
+
+/** 体験用LINEの友だち追加時挨拶（アンケートカードの後の3通目）。 */
+export const DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE =
+  "すぐに予約したい方は、下のメニュー「無料体験予約」からどうぞ。";
+
 export type LineCopyVars = {
-  name: string;
+  name?: string;
   storeName: string;
-  host: string;
+  host?: string;
   now?: Date;
 };
 
@@ -34,9 +47,9 @@ export function renderLineCopyTemplate(template: string, vars: LineCopyVars): st
   const campaign = now.getTime() <= TRIAL_CAMPAIGN_TEXT_END.getTime() ? TRIAL_CAMPAIGN_TEXT : "";
   const store = vars.storeName.trim() ? `${vars.storeName.trim()}店` : "";
   const rendered = template
-    .replaceAll("{name}", vars.name)
+    .replaceAll("{name}", vars.name ?? "")
     .replaceAll("{store}", store)
-    .replaceAll("{host}", vars.host)
+    .replaceAll("{host}", vars.host ?? "")
     .replaceAll("{campaign}", campaign);
   // {campaign} が空になったときの余分な空行を整理する
   return rendered.replace(/\n{3,}/g, "\n\n").trim();
