@@ -5,6 +5,8 @@ import {
   DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE,
   DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE,
   DEFAULT_TRIAL_GREETING_TEMPLATE,
+  TRIAL_GREETING_CAMPAIGN_TEXT,
+  isTrialCampaignActive,
   renderLineCopyTemplate,
 } from "./museLineCopy";
 
@@ -221,7 +223,13 @@ export function trialGreetingText(
   template: string = DEFAULT_TRIAL_GREETING_TEMPLATE,
 ): string {
   const name = cleanDisplayName(displayName);
-  const vars = { name: name || "あなた", storeName, host: trialLineHostName(storeName), now };
+  const vars = {
+    name: name || "あなた",
+    storeName,
+    host: trialLineHostName(storeName),
+    now,
+    campaignText: TRIAL_GREETING_CAMPAIGN_TEXT,
+  };
   const source = name ? template : template.replaceAll("{name}さん", "あなた");
   const rendered = renderLineCopyTemplate(source, vars);
   return rendered || renderLineCopyTemplate(DEFAULT_TRIAL_GREETING_TEMPLATE, vars);
@@ -241,17 +249,71 @@ export function trialGreetingBookingText(
   return rendered || renderLineCopyTemplate(DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE, vars);
 }
 
+/** キャンペーン画像（店舗別）と特徴画像。public相当のURLで配信する。 */
+export const TRIAL_GREETING_CAMPAIGN_IMAGE_PATHS: Record<string, string> = {
+  新宿: "/trial-greeting/campaign-shinjuku.jpg",
+  桜木町: "/trial-greeting/campaign-sakuragicho.jpg",
+  上野: "/trial-greeting/campaign-ueno.jpg",
+  恵比寿: "/trial-greeting/campaign-ebisu.jpg",
+};
+export const TRIAL_GREETING_FEATURES_IMAGE_PATH = "/trial-greeting/features.jpg";
+
 /**
- * 友だち追加時の3通: 挨拶文 → アンケートカード → 予約案内文。
- * trialBroadcastMessages は [1] のカードだけを使う。
+ * キャンペーン画像＋特徴画像の横並びカード（Flex carousel）。
+ * 画像は3:4枠に fit で収めるため、文字が切れない。
+ */
+export function trialGreetingCarouselCard(ctx: SurveyLinkContext): LineOutbound | null {
+  const campaignPath = TRIAL_GREETING_CAMPAIGN_IMAGE_PATHS[ctx.storeName.trim()];
+  if (!campaignPath) return null;
+  const bubble = (path: string, alt: string) => ({
+    type: "bubble",
+    size: "mega",
+    hero: {
+      type: "image",
+      url: `${ctx.origin}${path}`,
+      size: "full",
+      aspectRatio: "3:4",
+      aspectMode: "fit",
+      backgroundColor: "#ffffff",
+    },
+    body: {
+      type: "box",
+      layout: "vertical",
+      paddingAll: "12px",
+      contents: [{ type: "text", text: alt, size: "sm", weight: "bold", wrap: true, align: "center" }],
+    },
+  });
+  return {
+    type: "flex",
+    altText: "新春特別キャンペーン 初月500円・Abodyの特徴",
+    contents: {
+      type: "carousel",
+      contents: [
+        bubble(campaignPath, `新春特別キャンペーン（${ctx.storeName}店）`),
+        bubble(TRIAL_GREETING_FEATURES_IMAGE_PATH, "Abodyの特徴"),
+      ],
+    },
+  };
+}
+
+/**
+ * 友だち追加時: 挨拶文 →（キャンペーン期間中・対象店舗のみ）横並びカード
+ * → アンケートカード → 予約案内文。
  */
 export function openingSurveyMessages(ctx: SurveyLinkContext, options: OpeningSurveyOptions = {}): LineOutbound[] {
   const now = options.now ?? new Date();
-  return [
+  const messages: LineOutbound[] = [
     textMessage(trialGreetingText(ctx.storeName, options.displayName ?? "", now, options.greetingTemplate)),
+  ];
+  if (isTrialCampaignActive(ctx.storeName, now)) {
+    const carousel = trialGreetingCarouselCard(ctx);
+    if (carousel) messages.push(carousel);
+  }
+  messages.push(
     questionCard(emptyTrialSurveyState(), ctx, trialBroadcastPreviewText()),
     textMessage(trialGreetingBookingText(ctx.storeName, options.displayName ?? "", now, options.bookingTemplate)),
-  ];
+  );
+  return messages;
 }
 
 /**
@@ -278,7 +340,7 @@ export function trialBroadcastMessages(ctx: SurveyLinkContext): LineOutbound[] {
   return [
     { type: "image", originalContentUrl: imageUrl, previewImageUrl: imageUrl },
     textMessage(trialBroadcastText()),
-    openingSurveyMessages(ctx)[1],
+    questionCard(emptyTrialSurveyState(), ctx, trialBroadcastPreviewText()),
   ];
 }
 

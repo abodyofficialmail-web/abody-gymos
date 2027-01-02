@@ -50,7 +50,7 @@ describe("体験用アンケート", () => {
     assert.match(text, /パーソナルストレッチ30分\n通常4,400円 → 1,100円/);
     assert.match(text, /［6問のアンケートに答える］$/);
     assert.equal(trialBroadcastPreviewText(), "寒さで身体がガチガチな方へ！パーソナルトレーニング+パーソナルストレッチ30分1,100円");
-    assert.equal(openingSurveyMessages(ctx)[1]?.altText, trialBroadcastPreviewText());
+    assert.equal(openingSurveyMessages(ctx, { now: new Date("2027-01-25T00:00:00+09:00") })[1]?.altText, trialBroadcastPreviewText());
     const messages = trialBroadcastMessages(ctx);
     assert.equal(messages.length, 3);
     assert.equal(messages[0]?.type, "image");
@@ -61,29 +61,50 @@ describe("体験用アンケート", () => {
     assert.equal(messages[2]?.altText, trialBroadcastPreviewText());
   });
 
-  it("友だち追加時は挨拶文→アンケートカード→予約案内文の3通を送る", () => {
+  it("友だち追加時は挨拶文→横並びカード→アンケート→予約案内文を送る", () => {
     const during = new Date("2027-01-10T12:00:00+09:00");
     const messages = openingSurveyMessages(ctx, { displayName: "和", now: during });
-    assert.equal(messages.length, 3);
-    assert.equal(
-      messages[0]?.text,
-      "友だち追加ありがとうございます。Abody上野店です。\n\n1月24日までは新春キャンペーンで、初月500円・入会金無料です（各店舗先着10名）。\n\n和さんに合った体験内容をご案内するため、よければ6つだけ教えてください。",
-    );
-    assert.equal(messages[1]?.type, "flex");
-    assert.equal(messages[2]?.text, "すぐに予約したい方は、下のメニュー「無料体験予約」からどうぞ。");
+    assert.equal(messages.length, 4);
+    assert.match(String(messages[0]?.text), /^和さん、友だち追加ありがとうございます😊\n通い放題パーソナルジムAbody上野店です！/);
+    assert.match(String(messages[0]?.text), /🎍新春特別キャンペーン🎍\n1\/4\(月\)〜1\/24\(日\)\n通常月額30,800円が初月500円（各店舗先着10名）/);
+    assert.match(String(messages[0]?.text), /【Abodyの特徴】/);
+    assert.match(String(messages[0]?.text), /📍御徒町駅から徒歩4分/);
+    assert.match(String(messages[0]?.text), /和さんに合ったトレーニングや通い方/);
+    const carousel = messages[1] as { type?: string; contents?: { type?: string; contents?: unknown[] } };
+    assert.equal(carousel.type, "flex");
+    assert.equal(carousel.contents?.type, "carousel");
+    assert.equal(carousel.contents?.contents?.length, 2);
+    assert.match(JSON.stringify(carousel), /trial-greeting\/campaign-ueno\.jpg/);
+    assert.match(JSON.stringify(carousel), /trial-greeting\/features\.jpg/);
+    assert.match(JSON.stringify(carousel), /"aspectRatio":"3:4"/);
+    assert.match(JSON.stringify(carousel), /"aspectMode":"fit"/);
+    assert.equal(messages[2]?.type, "flex");
+    assert.equal(messages[3]?.text, "すぐに予約したい方は、下のメニュー「無料体験予約」からどうぞ。");
   });
 
-  it("挨拶文は表示名が取れなければ「あなた」になり、期間後はキャンペーン文が消える", () => {
+  it("期間後と福岡ではキャンペーン文とカードを出さない", () => {
     const after = new Date("2027-01-25T00:00:00+09:00");
-    const text = trialGreetingText("新宿", "", after);
-    assert.equal(
-      text,
-      "友だち追加ありがとうございます。Abody新宿店です。\n\nあなたに合った体験内容をご案内するため、よければ6つだけ教えてください。",
+    const messages = openingSurveyMessages(ctx, { displayName: "和", now: after });
+    assert.equal(messages.length, 3);
+    assert.doesNotMatch(String(messages[0]?.text), /キャンペーン|初月500円/);
+    assert.match(String(messages[0]?.text), /【Abodyの特徴】/);
+    const fukuoka = openingSurveyMessages(
+      { ...ctx, storeName: "福岡", channelKey: "trial_fukuoka" as const },
+      { displayName: "和", now: new Date("2027-01-10T12:00:00+09:00") },
     );
+    assert.equal(fukuoka.length, 3);
+    assert.doesNotMatch(JSON.stringify(fukuoka), /キャンペーン|初月500円|campaign-/);
+    assert.match(String(fukuoka[0]?.text), /📍赤坂駅から徒歩2分/);
+  });
+
+  it("挨拶文は表示名が取れなければ「あなた」になり、アクセスは画像表記に合う", () => {
+    const during = new Date("2027-01-10T12:00:00+09:00");
+    const text = trialGreetingText("恵比寿", "", during);
+    assert.match(text, /^あなた、友だち追加ありがとうございます/);
     assert.doesNotMatch(text, /あなたさん/);
-    assert.doesNotMatch(text, /キャンペーン/);
-    assert.match(trialGreetingText("", "和さん", after), /Abodyです。/);
-    assert.match(trialGreetingText("", "和さん", after), /和さんに合った/);
+    assert.match(text, /📍恵比寿駅から徒歩5分/);
+    assert.match(trialGreetingText("新宿", "和さん", during), /📍西新宿駅から徒歩4分/);
+    assert.match(trialGreetingText("桜木町", "和", during), /📍桜木町駅から徒歩4分/);
   });
 
   it("挨拶文と予約案内文は保存済みテンプレートで差し替えられる", () => {
@@ -93,14 +114,14 @@ describe("体験用アンケート", () => {
       greetingTemplate: "{name}さん、Abody{store}へようこそ。{campaign}",
       bookingTemplate: "{name}さん、予約はメニューからどうぞ。",
     });
-    assert.match(String(messages[0]?.text), /^和さん、Abody上野店へようこそ。1月24日までは新春キャンペーン/);
-    assert.equal(messages[2]?.text, "和さん、予約はメニューからどうぞ。");
+    assert.match(String(messages[0]?.text), /^和さん、Abody上野店へようこそ。🎍新春特別キャンペーン🎍/);
+    assert.equal(messages[3]?.text, "和さん、予約はメニューからどうぞ。");
     const noName = openingSurveyMessages(ctx, {
       greetingTemplate: "{name}さん、ようこそ。",
       bookingTemplate: "{name}さん、予約はメニューからどうぞ。",
     });
     assert.equal(noName[0]?.text, "あなた、ようこそ。");
-    assert.equal(noName[2]?.text, "あなた、予約はメニューからどうぞ。");
+    assert.equal(noName[3]?.text, "あなた、予約はメニューからどうぞ。");
   });
 
   it("再開時は友だち追加の挨拶を繰り返さない", () => {
@@ -114,7 +135,7 @@ describe("体験用アンケート", () => {
   });
 
   it("新しい質問は悩みから始まり、性別のあとにクーポンを渡す", () => {
-    const opening = openingSurveyMessages(ctx);
+    const opening = openingSurveyMessages(ctx, { now: new Date("2027-01-25T00:00:00+09:00") });
     assert.match(JSON.stringify(opening[1]), /1\/6/);
     assert.match(JSON.stringify(opening[1]), /今の悩みを教えてください/);
     assert.match(JSON.stringify(opening[1]), /trial-survey-images\/concern-v2.jpg/);

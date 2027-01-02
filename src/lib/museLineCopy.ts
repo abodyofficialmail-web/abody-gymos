@@ -2,7 +2,7 @@
  * Museチャットから変更できるLINE文面テンプレート。
  * DB（muse_line_copy_settings）に保存があればそれを使い、無ければデフォルトを使う。
  * プレースホルダ: {name}=お客様名（さん無し） {store}=「新宿店」等（不明時は空）
- * {host}=担当トレーナー名 {campaign}=キャンペーン期間中だけ入る一文（期間外は空）
+ * {host}=担当トレーナー名 {access}=店舗アクセス {campaign}=キャンペーン期間中だけ入る文（期間外・対象外店舗は空）
  */
 export const TRIAL_BOOKING_MENU_COPY_KEY = "trial_booking_menu_text";
 export const TRIAL_GREETING_COPY_KEY = "trial_greeting_text";
@@ -14,6 +14,35 @@ export const TRIAL_CAMPAIGN_TEXT_END = new Date("2027-01-24T23:59:59+09:00");
 export const TRIAL_CAMPAIGN_TEXT =
   "1月24日までは新春キャンペーンで、初月500円・入会金無料です（各店舗先着10名）。";
 
+/** 新春キャンペーン対象店舗（福岡は対象外）。 */
+export const TRIAL_CAMPAIGN_STORE_NAMES = ["新宿", "桜木町", "上野", "恵比寿"] as const;
+
+export function isTrialCampaignActive(storeName: string, now: Date = new Date()): boolean {
+  return (
+    (TRIAL_CAMPAIGN_STORE_NAMES as readonly string[]).includes(storeName.trim()) &&
+    now.getTime() <= TRIAL_CAMPAIGN_TEXT_END.getTime()
+  );
+}
+
+/** 挨拶文の {campaign} に入るブロック。期間外・対象外店舗では空になる。 */
+export const TRIAL_GREETING_CAMPAIGN_TEXT = `🎍新春特別キャンペーン🎍
+1/4(月)〜1/24(日)
+通常月額30,800円が初月500円（各店舗先着10名）
+さらに正月太り撃退応援として、先着3名様に食事パーソナルをプレゼント！`;
+
+/** 店舗アクセス（2027-01-02共有のキャンペーン画像表記に合わせる）。 */
+export const TRIAL_STORE_ACCESS: Record<string, string> = {
+  新宿: "西新宿駅から徒歩4分",
+  桜木町: "桜木町駅から徒歩4分",
+  上野: "御徒町駅から徒歩4分",
+  恵比寿: "恵比寿駅から徒歩5分",
+  福岡: "赤坂駅から徒歩2分",
+};
+
+export function trialStoreAccess(storeName: string): string {
+  return TRIAL_STORE_ACCESS[storeName.trim()] ?? "";
+}
+
 export const DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE = `{name}さん、無料体験をご希望いただきありがとうございます😊
 Abody{store}の{host}です！
 
@@ -24,12 +53,25 @@ Abody{store}の{host}です！
 
 ご不明点があれば、こちらのLINEでお気軽にどうぞ！`;
 
-/** 体験用LINEの友だち追加時挨拶（1通目）。{name} はLINE表示名。 */
-export const DEFAULT_TRIAL_GREETING_TEMPLATE = `友だち追加ありがとうございます。Abody{store}です。
+/** 体験用LINEの友だち追加時挨拶（1通目、2027-01-02承認の中間版）。{name} はLINE表示名。 */
+export const DEFAULT_TRIAL_GREETING_TEMPLATE = `{name}さん、友だち追加ありがとうございます😊
+通い放題パーソナルジムAbody{store}です！
 
 {campaign}
 
-{name}さんに合った体験内容をご案内するため、よければ6つだけ教えてください。`;
+【Abodyの特徴】
+🏋️ 完全個室・マンツーマンで受け放題
+📱 LINEで簡単予約・当日キャンセル料0円
+🤸 ストレッチ・ピラティスも追加料金なし
+🥤 毎回プロテイン無料提供
+👕 ウェアレンタルで手ぶらでもOK（オプション）
+
+📍{access}
+
+{name}さんに合ったトレーニングや通い方をご提案するため、よければアンケートにご回答ください😊
+すぐに体験したい方は、下の無料体験フォームからそのままご予約いただけます🙌
+
+今年こそ運動を習慣にできるよう、私たちトレーナーが全力でサポートします！`;
 
 /** 体験用LINEの友だち追加時挨拶（アンケートカードの後の3通目）。 */
 export const DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE =
@@ -40,19 +82,22 @@ export type LineCopyVars = {
   storeName: string;
   host?: string;
   now?: Date;
+  /** {campaign} に入れる文。未指定時は1行版。期間外・対象外店舗では空になる。 */
+  campaignText?: string;
 };
 
 export function renderLineCopyTemplate(template: string, vars: LineCopyVars): string {
   const now = vars.now ?? new Date();
-  const campaign = now.getTime() <= TRIAL_CAMPAIGN_TEXT_END.getTime() ? TRIAL_CAMPAIGN_TEXT : "";
+  const campaign = isTrialCampaignActive(vars.storeName, now) ? vars.campaignText ?? TRIAL_CAMPAIGN_TEXT : "";
   const store = vars.storeName.trim() ? `${vars.storeName.trim()}店` : "";
   const rendered = template
     .replaceAll("{name}", vars.name ?? "")
     .replaceAll("{store}", store)
     .replaceAll("{host}", vars.host ?? "")
+    .replaceAll("{access}", trialStoreAccess(vars.storeName))
     .replaceAll("{campaign}", campaign);
   // {campaign} が空になったときの余分な空行を整理する
-  return rendered.replace(/\n{3,}/g, "\n\n").trim();
+  return rendered.replace(/^📍\s*$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function validateLineCopyBody(body: unknown): { ok: true; body: string } | { ok: false; error: string } {
