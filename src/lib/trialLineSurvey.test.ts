@@ -9,6 +9,8 @@ import {
   encodeSurveyState,
   postbackData,
   openingSurveyMessages,
+  restartSurveyMessages,
+  trialGreetingText,
   isTrialBookingMenuTap,
   isTrialCampaignMenuTap,
   trialCampaignInterestMessages,
@@ -57,6 +59,58 @@ describe("体験用アンケート", () => {
     assert.equal(messages[1]?.text, text);
     assert.equal(messages[2]?.type, "flex");
     assert.equal(messages[2]?.altText, trialBroadcastPreviewText());
+  });
+
+  it("友だち追加時は挨拶文→アンケートカード→予約案内文の3通を送る", () => {
+    const during = new Date("2027-01-10T12:00:00+09:00");
+    const messages = openingSurveyMessages(ctx, { displayName: "和", now: during });
+    assert.equal(messages.length, 3);
+    assert.equal(
+      messages[0]?.text,
+      "友だち追加ありがとうございます。Abody上野店です。\n\n1月24日までは新春キャンペーンで、初月500円・入会金無料です（各店舗先着10名）。\n\n和さんに合った体験内容をご案内するため、よければ6つだけ教えてください。",
+    );
+    assert.equal(messages[1]?.type, "flex");
+    assert.equal(messages[2]?.text, "すぐに予約したい方は、下のメニュー「無料体験予約」からどうぞ。");
+  });
+
+  it("挨拶文は表示名が取れなければ「あなた」になり、期間後はキャンペーン文が消える", () => {
+    const after = new Date("2027-01-25T00:00:00+09:00");
+    const text = trialGreetingText("新宿", "", after);
+    assert.equal(
+      text,
+      "友だち追加ありがとうございます。Abody新宿店です。\n\nあなたに合った体験内容をご案内するため、よければ6つだけ教えてください。",
+    );
+    assert.doesNotMatch(text, /あなたさん/);
+    assert.doesNotMatch(text, /キャンペーン/);
+    assert.match(trialGreetingText("", "和さん", after), /Abodyです。/);
+    assert.match(trialGreetingText("", "和さん", after), /和さんに合った/);
+  });
+
+  it("挨拶文と予約案内文は保存済みテンプレートで差し替えられる", () => {
+    const messages = openingSurveyMessages(ctx, {
+      displayName: "和",
+      now: new Date("2027-01-10T12:00:00+09:00"),
+      greetingTemplate: "{name}さん、Abody{store}へようこそ。{campaign}",
+      bookingTemplate: "{name}さん、予約はメニューからどうぞ。",
+    });
+    assert.match(String(messages[0]?.text), /^和さん、Abody上野店へようこそ。1月24日までは新春キャンペーン/);
+    assert.equal(messages[2]?.text, "和さん、予約はメニューからどうぞ。");
+    const noName = openingSurveyMessages(ctx, {
+      greetingTemplate: "{name}さん、ようこそ。",
+      bookingTemplate: "{name}さん、予約はメニューからどうぞ。",
+    });
+    assert.equal(noName[0]?.text, "あなた、ようこそ。");
+    assert.equal(noName[2]?.text, "あなた、予約はメニューからどうぞ。");
+  });
+
+  it("再開時は友だち追加の挨拶を繰り返さない", () => {
+    const messages = restartSurveyMessages(ctx, { displayName: "和" });
+    assert.equal(messages.length, 3);
+    assert.equal(messages[0]?.text, "和さんに合った体験内容をご案内するため、よければ6つだけ教えてください。");
+    assert.doesNotMatch(JSON.stringify(messages), /友だち追加ありがとうございます/);
+    assert.equal(messages[1]?.type, "flex");
+    assert.match(String(messages[2]?.text), /無料体験予約/);
+    assert.match(String(restartSurveyMessages(ctx)[0]?.text), /^あなたに合った/);
   });
 
   it("新しい質問は悩みから始まり、性別のあとにクーポンを渡す", () => {

@@ -3,7 +3,11 @@ import { requireMuseAuth } from "@/lib/museApiAuth";
 import { museJson } from "@/lib/museApi";
 import {
   DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE,
+  DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE,
+  DEFAULT_TRIAL_GREETING_TEMPLATE,
   TRIAL_BOOKING_MENU_COPY_KEY,
+  TRIAL_GREETING_BOOKING_COPY_KEY,
+  TRIAL_GREETING_COPY_KEY,
   loadLineCopyTemplateWithDiagnostics,
   validateLineCopyBody,
 } from "@/lib/museLineCopy";
@@ -12,10 +16,18 @@ export const dynamic = "force-dynamic";
 
 const KNOWN_KEYS: Record<string, string> = {
   [TRIAL_BOOKING_MENU_COPY_KEY]: DEFAULT_TRIAL_BOOKING_MENU_TEMPLATE,
+  [TRIAL_GREETING_COPY_KEY]: DEFAULT_TRIAL_GREETING_TEMPLATE,
+  [TRIAL_GREETING_BOOKING_COPY_KEY]: DEFAULT_TRIAL_GREETING_BOOKING_TEMPLATE,
+};
+
+const PLACEHOLDERS: Record<string, string[]> = {
+  [TRIAL_BOOKING_MENU_COPY_KEY]: ["{name}", "{store}", "{host}", "{campaign}"],
+  [TRIAL_GREETING_COPY_KEY]: ["{name}", "{store}", "{campaign}"],
+  [TRIAL_GREETING_BOOKING_COPY_KEY]: ["{name}", "{store}", "{campaign}"],
 };
 
 /**
- * GET /api/muse/line-copy?key=trial_booking_menu_text（readキー）
+ * GET /api/muse/line-copy?key=trial_booking_menu_text|trial_greeting_text|trial_greeting_booking_text（readキー）
  * 現在使われている文面テンプレートとデフォルトを返す。DB未設定でもエラーにしない。
  */
 export async function GET(req: Request) {
@@ -44,7 +56,7 @@ export async function GET(req: Request) {
     db_error: dbError,
     db_row_count: rowCount,
     default_body: fallback,
-    placeholders: ["{name}", "{store}", "{host}", "{campaign}"],
+    placeholders: PLACEHOLDERS[key] ?? ["{name}", "{store}", "{host}", "{campaign}"],
   });
 }
 
