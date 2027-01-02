@@ -12,6 +12,7 @@ export default async function MemberPage({
       initialLab={session.lab}
       initialClassic={searchParams?.classic === "1"}
       initialTab={searchParams?.tab ?? null}
+      phase1Pilot={session.phase1Pilot}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { LabBottomNav } from "@/components/member/lab/LabBottomNav";
+import { LabBottomNav, type LabNavId } from "@/components/member/lab/LabBottomNav";
 
 export function LabTheme() {
   return (
@@ -23,10 +23,12 @@ export function LabError({
   message,
   onRetry,
   nav,
+  phase1Pilot = false,
 }: {
   message: string;
   onRetry: () => void;
-  nav?: "home" | "reservations" | "karte" | "body" | "me";
+  nav?: LabNavId;
+  phase1Pilot?: boolean;
 }) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#0E1922] px-6 text-center text-white">
@@ -39,7 +41,7 @@ export function LabError({
       >
         再読み込み
       </button>
-      {nav ? <LabBottomNav active={nav} /> : null}
+      {nav ? <LabBottomNav active={nav} phase1Pilot={phase1Pilot} /> : null}
     </div>
   );
 }
@@ -47,9 +49,11 @@ export function LabError({
 export function LabPageSkeleton({
   title,
   nav,
+  phase1Pilot = false,
 }: {
   title: string;
-  nav: "home" | "reservations" | "karte" | "body" | "me";
+  nav: LabNavId;
+  phase1Pilot?: boolean;
 }) {
   return (
     <div className="min-h-screen bg-[#0E1922] text-white">
@@ -65,7 +69,7 @@ export function LabPageSkeleton({
           </div>
         </div>
       </div>
-      <LabBottomNav active={nav} />
+      <LabBottomNav active={nav} phase1Pilot={phase1Pilot} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { MemberSettingsPanel } from "@/components/member/MemberSettingsPanel";
+import { PwaPilotPanel } from "@/components/member/pwa/PwaPilotPanel";
 import type { WeightProgressPanelData } from "@/components/weight-progress/WeightProgressPanel";
 import type { MemberBodyPhotoSetView } from "@/lib/memberBodyPhotos";
 import {
@@ -16,7 +17,7 @@ import { isYearReviewKarteContent } from "@/lib/yearReview2027";
 import { BodyAnalysisPanel } from "@/components/member/lab/BodyAnalysisPanel";
 import { MonthReport } from "@/components/member/lab/MonthReport";
 import { ShareStudio, type ShareDraft } from "@/components/member/lab/ShareStudio";
-import { Activity, Bell, Calendar, Check, ChevronLeft, ChevronRight, ClipboardList, Clock, Dumbbell, Home, Image as ImageIcon, Pencil, Share2, Trophy, User } from "lucide-react";
+import { Activity, Bell, Calendar, Check, ChevronLeft, ChevronRight, ClipboardList, Clock, Dumbbell, Home, MessageCircle, NotebookTabs, Image as ImageIcon, Pencil, Share2, Trophy, User } from "lucide-react";
 import { DateTime } from "luxon";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -274,6 +275,7 @@ export function MemberLabPage({
   nutritionTarget,
   nutritionLoading,
   progressReports,
+  phase1Pilot = false,
 }: {
   memberCode: string;
   memberName: string;
@@ -295,10 +297,12 @@ export function MemberLabPage({
   nutritionTarget: MemberNutritionTargetView | null;
   nutritionLoading: boolean;
   progressReports: ReportItem[] | null;
+  phase1Pilot?: boolean;
 }) {
   const [tab, setTab] = useState<TabId>(() => {
     if (typeof window === "undefined") return "home";
     const next = new URLSearchParams(window.location.search).get("tab");
+    if (phase1Pilot && next === "record") return "karte";
     return next === "karte" || next === "body" || next === "me" ? next : "home";
   });
   const [activity, setActivity] = useState<LabActivity | null>(null);
@@ -317,8 +321,9 @@ export function MemberLabPage({
 
   useEffect(() => {
     const next = new URLSearchParams(window.location.search).get("tab");
-    if (next === "karte" || next === "body" || next === "me") setTab(next);
-  }, []);
+    if (phase1Pilot && next === "record") setTab("karte");
+    else if (next === "karte" || next === "body" || next === "me") setTab(next);
+  }, [phase1Pilot]);
 
   useEffect(() => {
     const id = "abody-lab-fonts";
@@ -479,6 +484,7 @@ export function MemberLabPage({
                 if (typeof next.weight === "boolean") setWeightOn(next.weight);
               }}
             />
+            {phase1Pilot ? <PwaPilotPanel /> : null}
           </div>
         ) : tab === "home" ? (
           <div className="space-y-3 px-4 pt-5">
@@ -820,7 +826,35 @@ export function MemberLabPage({
               </p>
             </section>
 
+            {phase1Pilot ? <PwaPilotPanel /> : null}
             <MonthReport visitGoal={visitGoal} onShare={setShare} />
+          </div>
+        ) : null}
+
+        {phase1Pilot && !settingsOpen && (tab === "karte" || tab === "body" || tab === "me") ? (
+          <div className="px-4 pt-5">
+            <div className="text-[11px] font-semibold tracking-[0.18em] text-[#48E5B5]">RECORD</div>
+            <h1 className="mt-1 text-xl font-bold">記録</h1>
+            <div className="mt-3 flex rounded-2xl bg-[#192A35] p-1">
+              {(
+                [
+                  ["karte", "カルテ"],
+                  ["body", "身体分析"],
+                  ["me", "マイ情報"],
+                ] as Array<[TabId, string]>
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTab(id)}
+                  className={`min-h-10 flex-1 rounded-xl px-2 text-xs font-semibold ${
+                    tab === id ? "bg-[#48E5B5] text-[#0E1922]" : "text-[#91A6B0]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
 
@@ -1025,9 +1059,39 @@ export function MemberLabPage({
             <Calendar size={20} strokeWidth={1.8} />
             予約
           </Link>
-          {navItem("karte", "カルテ", ClipboardList)}
-          {navItem("body", "身体分析", Activity)}
-          {navItem("me", "マイ情報", User)}
+          {phase1Pilot ? (
+            <>
+              <Link
+                href="/member/support"
+                className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#91A6B0]"
+              >
+                <MessageCircle size={20} strokeWidth={1.8} />
+                相談
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setTab("karte");
+                }}
+                className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+                  tab === "karte" || tab === "body" || tab === "me" ? "text-[#48E5B5]" : "text-[#91A6B0]"
+                }`}
+              >
+                <NotebookTabs
+                  size={20}
+                  strokeWidth={tab === "karte" || tab === "body" || tab === "me" ? 2.4 : 1.8}
+                />
+                記録
+              </button>
+            </>
+          ) : (
+            <>
+              {navItem("karte", "カルテ", ClipboardList)}
+              {navItem("body", "身体分析", Activity)}
+              {navItem("me", "マイ情報", User)}
+            </>
+          )}
         </div>
       </nav>
     </div>

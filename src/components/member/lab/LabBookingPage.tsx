@@ -65,7 +65,7 @@ async function readJson<T>(res: Response): Promise<T> {
   return json as T;
 }
 
-export function LabBookingPage() {
+export function LabBookingPage({ phase1Pilot = false }: { phase1Pilot?: boolean }) {
   const [data, setData] = useState<ScheduleResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -880,7 +880,7 @@ export function LabBookingPage() {
         </div>
       ) : null}
 
-      {view === "list" ? <LabBottomNav active="reservations" /> : null}
+      {view === "list" ? <LabBottomNav active="reservations" phase1Pilot={phase1Pilot} /> : null}
     </div>
   );
 }

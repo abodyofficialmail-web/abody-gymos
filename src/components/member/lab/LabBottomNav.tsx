@@ -1,4 +1,4 @@
-import { Activity, Calendar, ClipboardList, Home, User } from "lucide-react";
+import { Activity, Calendar, ClipboardList, Home, MessageCircle, NotebookTabs, User } from "lucide-react";
 import Link from "next/link";
 
 const ITEMS = [
@@ -9,14 +9,24 @@ const ITEMS = [
   { id: "me", label: "マイ情報", href: "/member?tab=me", icon: User },
 ] as const;
 
-export function LabBottomNav({ active }: { active: (typeof ITEMS)[number]["id"] }) {
+const PILOT_ITEMS = [
+  { id: "home", label: "ホーム", href: "/member", icon: Home },
+  { id: "reservations", label: "予約", href: "/member/reservations", icon: Calendar },
+  { id: "support", label: "相談", href: "/member/support", icon: MessageCircle },
+  { id: "record", label: "記録", href: "/member?tab=record", icon: NotebookTabs },
+] as const;
+
+export type LabNavId = (typeof ITEMS)[number]["id"] | (typeof PILOT_ITEMS)[number]["id"];
+
+export function LabBottomNav({ active, phase1Pilot = false }: { active: LabNavId; phase1Pilot?: boolean }) {
+  const items = phase1Pilot ? PILOT_ITEMS : ITEMS;
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-30 border-t border-[#30454E] bg-[#0E1922]/95 backdrop-blur"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <div className="mx-auto flex max-w-md">
-        {ITEMS.map((item) => {
+        {items.map((item) => {
           const Icon = item.icon;
           const on = item.id === active;
           return (
