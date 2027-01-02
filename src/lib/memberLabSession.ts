@@ -1,7 +1,9 @@
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { getMemberIdFromCookie } from "@/app/api/member/_cookies";
+import { canBookOrLogin } from "@/lib/memberMembershipStatus";
 import { isMemberLabPreview } from "@/lib/memberLabPreview";
+import { isPhase1PilotMemberCode } from "@/lib/phase1Pilot";
 import { createSupabaseServiceClient } from "@/lib/supabase/admin";
 
 export const LAB_HINT_COOKIE = "abody_lab";
@@ -10,6 +12,7 @@ export type MemberLabSession = {
   authed: boolean;
   lab: boolean;
   memberCode: string | null;
+  phase1Pilot: boolean;
 };
 
 export function labHintCookie(lab: boolean) {
@@ -35,22 +38,31 @@ function isLabSurface(path: string): boolean {
 export const resolveMemberLabSession = cache(async (): Promise<MemberLabSession> => {
   const hint = hasLabHintCookie();
   const memberId = getMemberIdFromCookie();
-  if (!memberId) return { authed: false, lab: hint, memberCode: null };
+  if (!memberId) return { authed: false, lab: hint, memberCode: null, phase1Pilot: false };
 
   try {
     const supabase = createSupabaseServiceClient();
     const { data, error } = await (supabase as any)
       .from("members")
-      .select("member_code, is_active")
+      .select("member_code, is_active, membership_status")
       .eq("id", memberId)
       .maybeSingle();
-    if (error || !data || data.is_active === false) {
-      return { authed: false, lab: hint, memberCode: null };
+    if (
+      error ||
+      !data ||
+      !canBookOrLogin({ membershipStatus: data.membership_status, isActive: data.is_active })
+    ) {
+      return { authed: false, lab: hint, memberCode: null, phase1Pilot: false };
     }
     const memberCode = String(data.member_code ?? "");
-    return { authed: true, lab: isMemberLabPreview(memberCode), memberCode };
+    return {
+      authed: true,
+      lab: isMemberLabPreview(memberCode),
+      memberCode,
+      phase1Pilot: isPhase1PilotMemberCode(memberCode),
+    };
   } catch {
-    return { authed: true, lab: hint, memberCode: null };
+    return { authed: true, lab: hint, memberCode: null, phase1Pilot: false };
   }
 });
 

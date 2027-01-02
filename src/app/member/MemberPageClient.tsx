@@ -155,10 +155,12 @@ export default function MemberPageClient({
   initialLab,
   initialClassic,
   initialTab,
+  phase1Pilot,
 }: {
   initialLab: boolean;
   initialClassic: boolean;
   initialTab: string | null;
+  phase1Pilot: boolean;
 }) {
   const [data, setData] = useState<MeResponse | null>(null);
   const [weightProgress, setWeightProgress] = useState<WeightProgressPanelData | null>(null);
@@ -460,12 +462,28 @@ export default function MemberPageClient({
 
   if (initialLab && !labClassic) {
     if (err && !data) {
-      const nav = initialTab === "karte" || initialTab === "body" || initialTab === "me" ? initialTab : "home";
-      return <LabError message={err} onRetry={() => window.location.reload()} nav={nav} />;
+      const nav =
+        phase1Pilot && initialTab === "record"
+          ? "record"
+          : initialTab === "karte" || initialTab === "body" || initialTab === "me"
+            ? initialTab
+            : "home";
+      return <LabError message={err} onRetry={() => window.location.reload()} nav={nav} phase1Pilot={phase1Pilot} />;
     }
     if (!data) {
-      const nav = initialTab === "karte" || initialTab === "body" || initialTab === "me" ? initialTab : "home";
-      return <LabPageSkeleton title={nav === "body" ? "身体分析" : nav === "karte" ? "カルテ" : nav === "me" ? "マイ情報" : "ホーム"} nav={nav} />;
+      const nav =
+        phase1Pilot && initialTab === "record"
+          ? "record"
+          : initialTab === "karte" || initialTab === "body" || initialTab === "me"
+            ? initialTab
+            : "home";
+      return (
+        <LabPageSkeleton
+          title={nav === "record" ? "記録" : nav === "body" ? "身体分析" : nav === "karte" ? "カルテ" : nav === "me" ? "マイ情報" : "ホーム"}
+          nav={nav}
+          phase1Pilot={phase1Pilot}
+        />
+      );
     }
   }
 
@@ -493,6 +511,7 @@ export default function MemberPageClient({
           nutritionTarget={nutritionTarget}
           nutritionLoading={nutritionLoading}
           progressReports={progressReports}
+          phase1Pilot={phase1Pilot}
         />
       );
     }
